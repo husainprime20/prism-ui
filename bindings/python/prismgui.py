@@ -20,6 +20,7 @@ See bindings/README.md for the binding architecture.
 from __future__ import annotations
 
 import ctypes
+import fnmatch
 import os
 import sys
 from ctypes import (
@@ -60,27 +61,71 @@ __all__ = [
 # --------------------------------------------------------------------------
 
 def _load_library() -> ctypes.CDLL:
+    """Locates libprismgui.  Search order:
+
+    1. ``PRISMGUI_LIBRARY`` — explicit path to the shared library.
+    2. ``PRISMGUI_ROOT`` and the repo root inferred from this file — every
+       build output layout CMake can produce (single-config, multi-config
+       MSVC, MinGW, Ninja).
+    3. Bare sonames resolved by the OS loader.
+    """
     candidates = []
     env = os.environ.get("PRISMGUI_LIBRARY")
     if env:
         candidates.append(env)
-    root = os.environ.get("PRISMGUI_ROOT", "")
-    if root:
-        candidates += [
-            os.path.join(root, "build", "libprismgui.so"),
-            os.path.join(root, "build", "libprismgui.dylib"),
-            os.path.join(root, "build", "Release", "prismgui.dll"),
-            os.path.join(root, "build", "libprismgui.dll"),
-        ]
+
+    # Repo root: this file lives at <root>/bindings/python/prismgui.py.
+    roots = []
+    for r in (os.environ.get("PRISMGUI_ROOT", ""), os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))):
+        if r and r not in roots:
+            roots.append(r)
+
+    lib_names = [
+        os.path.join("build", "libprismgui.so"),
+        os.path.join("build", "libprismgui.dylib"),
+        os.path.join("build", "libprismgui.dll"),
+        os.path.join("build", "prismgui.dll"),
+        os.path.join("build", "bin", "libprismgui.so"),
+        os.path.join("build", "bin", "prismgui.dll"),
+        os.path.join("build", "bin", "libprismgui.dll"),
+    ]
+    for root in roots:
+        for name in lib_names:
+            candidates.append(os.path.join(root, name))
+        # Multi-config generators (MSVC) append the config dir; scan for it.
+        for cfg in ("Release", "Debug", "RelWithDebInfo", "MinSizeRel"):
+            candidates.append(os.path.join(root, "build", "bin", cfg, "prismgui.dll"))
+            candidates.append(os.path.join(root, "build", cfg, "prismgui.dll"))
+        # Last resort: a bounded recursive search under <root>/build.
+        build_dir = os.path.join(root, "build")
+        if os.path.isdir(build_dir):
+            for pattern in ("prismgui*.dll", "libprismgui.*", "prismgui*.dylib"):
+                for dirpath, dirnames, filenames in os.walk(build_dir):
+                    dirnames[:] = [
+                        d for d in dirnames
+                        if dirpath.count(os.sep) - build_dir.count(os.sep) < 3
+                    ]
+                    for fn in filenames:
+                        if fnmatch.fnmatch(fn, pattern) and not fn.endswith((".lib", ".a", ".pdb", ".exp")):
+                            candidates.append(os.path.join(dirpath, fn))
+
     candidates += ["libprismgui.so", "libprismgui.dylib", "prismgui.dll"]
+    tried = []
     for path in candidates:
+        if path in tried:
+            continue
+        tried.append(path)
         try:
             return ctypes.CDLL(path)
         except OSError:
             continue
     raise OSError(
-        "cannot locate the PRISMGUI shared library; set PRISMGUI_LIBRARY "
-        "or build the project (see docs/building.md)"
+        "cannot locate the PRISMGUI shared library.\n"
+        "Build the project first (see docs/building.md):\n"
+        "  cmake -S . -B build && cmake --build build --config Release\n"
+        "or point PRISMGUI_LIBRARY at the built library "
+        "(e.g. build\\bin\\Release\\prismgui.dll on Windows).\n"
+        "Searched:\n  " + "\n  ".join(tried[:12])
     )
 
 
