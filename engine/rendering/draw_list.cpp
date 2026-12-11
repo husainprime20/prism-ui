@@ -1,0 +1,267 @@
+// engine/rendering/draw_list.cpp
+#include "engine/rendering/draw_list.h"
+
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+
+#include "engine/rendering/font.h"
+
+namespace prism::r {
+namespace {
+
+constexpr float kPi = 3.14159265358979323846f;
+
+// Tessellates a rounded rect into a convex-ish polygon (arc corners).
+void tessellate_rounded_rect(const Rect& rect, float rounding, std::vector<Vec2>& out) {
+    out.clear();
+    float r = clamp(rounding, 0.0f, std::min(rect.width, rect.height) * 0.5f);
+    if (r <= 0.5f) {
+        out.push_back({rect.x, rect.y});
+        out.push_back({rect.x + rect.width, rect.y});
+        out.push_back({rect.x + rect.width, rect.y + rect.height});
+        out.push_back({rect.x, rect.y + rect.height});
+        return;
+    }
+    const int corner_segments = std::max(2, int(r * 0.75f) + 2);
+    struct Corner {
+        Vec2 center;
+        float a0, a1;
+    };
+    const float x0 = rect.x, y0 = rect.y, x1 = rect.x + rect.width, y1 = rect.y + rect.height;
+    const Corner corners[4] = {
+        {{x0 + r, y0 + r}, kPi, kPi * 1.5f},        // top-left
+        {{x1 - r, y0 + r}, kPi * 1.5f, kPi * 2.0f}, // top-right
+        {{x1 - r, y1 - r}, 0.0f, kPi * 0.5f},       // bottom-right
+        {{x0 + r, y1 - r}, kPi * 0.5f, kPi},        // bottom-left
+    };
+    out.reserve(size_t(corner_segments) * 4 + 4);
+    for (const Corner& c : corners) {
+        for (int i = 0; i <= corner_segments; ++i) {
+            const float t = float(i) / float(corner_segments);
+            const float a = lerp(c.a0, c.a1, t);
+            out.push_back({c.center.x + std::cos(a) * r, c.center.y + std::sin(a) * r});
+        }
+    }
+}
+
+} // namespace
+
+void DrawList::reset(const Rect& clip_rect) {
+    vertices.clear();
+    indices.clear();
+    commands.clear();
+    clip_stack_.clear();
+    clip_stack_.push_back(clip_rect);
+    current_texture_ = UINT32_MAX;
+}
+
+void DrawList::push_clip_rect(const Rect& clip_rect) {
+    const Rect merged = clip_stack_.back().intersect(clip_rect);
+    clip_stack_.push_back(merged);
+    current_texture_ = UINT32_MAX; // force a new command
+}
+
+void DrawList::pop_clip_rect() {
+    assert(clip_stack_.size() > 1);
+    if (clip_stack_.size() > 1) {
+        clip_stack_.pop_back();
+    }
+    current_texture_ = UINT32_MAX;
+}
+
+void DrawList::ensure_command(uint32_t texture_id) {
+    const Rect& clip = clip_stack_.back();
+    if (!commands.empty() && current_texture_ == texture_id &&
+        commands.back().clip_rect.x == clip.x && commands.back().clip_rect.y == clip.y &&
+        commands.back().clip_rect.width == clip.width &&
+        commands.back().clip_rect.height == clip.height) {
+        return;
+    }
+    if (clip.empty()) {
+        // Geometry inside a degenerate clip still must not leak: emit into a
+        // dedicated command whose rasterization is skipped by backends.
+        current_texture_ = UINT32_MAX;
+    }
+    DrawCmd cmd;
+    cmd.clip_rect = clip;
+    cmd.index_offset = uint32_t(indices.size());
+    cmd.index_count = 0;
+    cmd.texture_id = texture_id;
+    commands.push_back(cmd);
+    current_texture_ = texture_id;
+}
+
+void DrawList::push_quad(float x0, float y0, float x1, float y1, float u0, float v0,
+                         float u1, float v1, uint32_t rgba, uint32_t texture_id) {
+    if (clip_stack_.back().empty()) {
+        return;
+    }
+    if (vertices.size() + 4 > 65535u) {
+        assert(false && "draw list vertex budget exceeded (65535)");
+        return;
+    }
+    ensure_command(texture_id);
+    const uint16_t base = uint16_t(vertices.size());
+    vertices.push_back({x0, y0, u0, v0, rgba});
+    vertices.push_back({x1, y0, u1, v0, rgba});
+    vertices.push_back({x1, y1, u1, v1, rgba});
+    vertices.push_back({x0, y1, u0, v1, rgba});
+    indices.push_back(base + 0);
+    indices.push_back(base + 1);
+    indices.push_back(base + 2);
+    indices.push_back(base + 0);
+    indices.push_back(base + 2);
+    indices.push_back(base + 3);
+    commands.back().index_count += 6;
+}
+
+void DrawList::add_quad_uv(const Rect& rect, Vec2 uv0, Vec2 uv1, uint32_t rgba,
+                           uint32_t texture_id) {
+    push_quad(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height, uv0.x, uv0.y,
+              uv1.x, uv1.y, rgba, texture_id);
+}
+
+void DrawList::add_poly_filled(const Vec2* points, size_t count, uint32_t rgba) {
+    if (count < 3 || clip_stack_.back().empty()) {
+        return;
+    }
+    if (vertices.size() + count > 65535u) {
+        assert(false && "draw list vertex budget exceeded (65535)");
+        return;
+    }
+    ensure_command(kTextureIdSolid);
+    const uint16_t base = uint16_t(vertices.size());
+    for (size_t i = 0; i < count; ++i) {
+        vertices.push_back({points[i].x, points[i].y, 0.0f, 0.0f, rgba});
+    }
+    for (size_t i = 2; i < count; ++i) {
+        indices.push_back(base);
+        indices.push_back(base + uint16_t(i - 1));
+        indices.push_back(base + uint16_t(i));
+        commands.back().index_count += 3;
+    }
+}
+
+void DrawList::add_rect_filled(const Rect& rect, Color color, float rounding) {
+    if (rect.empty() || color.a <= 0.0f) {
+        return;
+    }
+    if (rounding <= 0.5f) {
+        const uint32_t rgba = color.to_u32();
+        push_quad(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height, 0, 0, 0, 0,
+                  rgba, kTextureIdSolid);
+        return;
+    }
+    std::vector<Vec2> pts;
+    tessellate_rounded_rect(rect, rounding, pts);
+    add_poly_filled(pts.data(), pts.size(), color.to_u32());
+}
+
+void DrawList::add_rect(const Rect& rect, Color color, float rounding, float thickness) {
+    if (rect.empty() || color.a <= 0.0f) {
+        return;
+    }
+    // Stroke as four side quads; rounded corners are approximated by the
+    // convex fill of the outer path minus inner path via two polygon rings
+    // is overkill for UI borders — use per-side quads plus corner arcs.
+    const float t = thickness;
+    const uint32_t rgba = color.to_u32();
+    const float x0 = rect.x, y0 = rect.y, x1 = rect.x + rect.width, y1 = rect.y + rect.height;
+    if (rounding <= 0.5f) {
+        push_quad(x0, y0, x1, y0 + t, 0, 0, 0, 0, rgba, kTextureIdSolid);              // top
+        push_quad(x0, y1 - t, x1, y1, 0, 0, 0, 0, rgba, kTextureIdSolid);              // bottom
+        push_quad(x0, y0 + t, x0 + t, y1 - t, 0, 0, 0, 0, rgba, kTextureIdSolid);      // left
+        push_quad(x1 - t, y0 + t, x1, y1 - t, 0, 0, 0, 0, rgba, kTextureIdSolid);      // right
+        return;
+    }
+    // Rounded stroke: outer rounded rect minus inner rounded rect rendered as
+    // a triangle strip between two tessellated rings.
+    std::vector<Vec2> outer, inner;
+    tessellate_rounded_rect(rect, rounding, outer);
+    tessellate_rounded_rect(rect.expand(-t), std::max(rounding - t, 0.0f), inner);
+    const size_t n = std::min(outer.size(), inner.size());
+    if (n < 3) {
+        return;
+    }
+    if (vertices.size() + n * 2 > 65535u) {
+        return;
+    }
+    ensure_command(kTextureIdSolid);
+    const uint16_t base = uint16_t(vertices.size());
+    for (size_t i = 0; i < n; ++i) {
+        vertices.push_back({outer[i].x, outer[i].y, 0, 0, rgba});
+        vertices.push_back({inner[i].x, inner[i].y, 0, 0, rgba});
+    }
+    for (size_t i = 0; i < n; ++i) {
+        const size_t j = (i + 1) % n;
+        indices.push_back(base + uint16_t(i * 2));
+        indices.push_back(base + uint16_t(j * 2));
+        indices.push_back(base + uint16_t(j * 2 + 1));
+        indices.push_back(base + uint16_t(i * 2));
+        indices.push_back(base + uint16_t(j * 2 + 1));
+        indices.push_back(base + uint16_t(i * 2 + 1));
+        commands.back().index_count += 6;
+    }
+}
+
+void DrawList::add_line(Vec2 a, Vec2 b, Color color, float thickness) {
+    Vec2 d = b - a;
+    const float len = d.length();
+    if (len < 0.01f) {
+        return;
+    }
+    const Vec2 n = Vec2(-d.y / len, d.x / len) * (thickness * 0.5f);
+    const uint32_t rgba = color.to_u32();
+    if (vertices.size() + 4 > 65535u) {
+        return;
+    }
+    ensure_command(kTextureIdSolid);
+    const uint16_t base = uint16_t(vertices.size());
+    vertices.push_back({a.x + n.x, a.y + n.y, 0, 0, rgba});
+    vertices.push_back({b.x + n.x, b.y + n.y, 0, 0, rgba});
+    vertices.push_back({b.x - n.x, b.y - n.y, 0, 0, rgba});
+    vertices.push_back({a.x - n.x, a.y - n.y, 0, 0, rgba});
+    indices.push_back(base + 0);
+    indices.push_back(base + 1);
+    indices.push_back(base + 2);
+    indices.push_back(base + 0);
+    indices.push_back(base + 2);
+    indices.push_back(base + 3);
+    commands.back().index_count += 6;
+}
+
+void DrawList::add_convex_poly(const Vec2* points, size_t count, Color color) {
+    add_poly_filled(points, count, color.to_u32());
+}
+
+void DrawList::add_circle_filled(Vec2 center, float radius, Color color, int segments) {
+    if (radius <= 0.0f || segments < 3) {
+        return;
+    }
+    std::vector<Vec2> pts(static_cast<size_t>(segments), Vec2{});
+    for (int i = 0; i < segments; ++i) {
+        const float a = 2.0f * kPi * float(i) / float(segments);
+        pts[size_t(i)] = {center.x + std::cos(a) * radius, center.y + std::sin(a) * radius};
+    }
+    add_poly_filled(pts.data(), pts.size(), color.to_u32());
+}
+
+void DrawList::add_image(const Rect& rect, Vec2 uv0, Vec2 uv1, Color color,
+                         uint32_t texture_id) {
+    push_quad(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height, uv0.x, uv0.y,
+              uv1.x, uv1.y, color.to_u32(), texture_id);
+}
+
+void DrawList::add_text(const Font& font, Vec2 pos, Color color, const char* text,
+                        const char* text_end) {
+    if (!text || color.a <= 0.0f) {
+        return;
+    }
+    if (!text_end) {
+        text_end = text + std::strlen(text);
+    }
+    font.draw(*this, pos, color.to_u32(), text, text_end);
+}
+
+} // namespace prism::r

@@ -1,0 +1,81 @@
+// engine/rendering/draw_list.h — backend-neutral retained draw command stream.
+//
+// The widget layer appends vertices/indices here; a renderer backend (CPU,
+// OpenGL, ...) then consumes DrawList contents.  Vertices use screen-space
+// logical pixels, y-down.  Vertex colors are packed 0xRRGGBBAA.  texture_id
+// 0 means "solid color" (u/v ignored); the font atlas uses texture id 1.
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "engine/core/types.h"
+
+namespace prism::r {
+
+struct Vertex {
+    float x = 0.0f, y = 0.0f;
+    float u = 0.0f, v = 0.0f;
+    uint32_t rgba = 0xffffffffu;
+};
+
+struct DrawCmd {
+    Rect clip_rect;
+    uint32_t index_offset = 0;
+    uint32_t index_count = 0;
+    uint32_t texture_id = 0;
+};
+
+constexpr uint32_t kTextureIdSolid = 0;
+constexpr uint32_t kTextureIdFontAtlas = 1;
+
+class Font;
+
+class DrawList {
+public:
+    std::vector<Vertex> vertices;
+    std::vector<uint16_t> indices;
+    std::vector<DrawCmd> commands;
+
+    // Clears all geometry and resets the clip stack to `clip_rect`.
+    void reset(const Rect& clip_rect);
+    void push_clip_rect(const Rect& clip_rect);
+    void pop_clip_rect();
+    const Rect& clip_rect() const { return clip_stack_.back(); }
+
+    // Shape primitives.  `rounding` is a corner radius in pixels.
+    void add_rect_filled(const Rect& rect, Color color, float rounding = 0.0f);
+    void add_rect(const Rect& rect, Color color, float rounding = 0.0f, float thickness = 1.0f);
+    void add_line(Vec2 a, Vec2 b, Color color, float thickness = 1.0f);
+    void add_convex_poly(const Vec2* points, size_t count, Color color);
+    void add_circle_filled(Vec2 center, float radius, Color color, int segments = 24);
+    // Textured quad (images, font glyphs).  uv in [0,1] of the texture.
+    void add_image(const Rect& rect, Vec2 uv0, Vec2 uv1, Color color,
+                   uint32_t texture_id = kTextureIdFontAtlas);
+    // Draws UTF-8 text with the given font at `pos` (top-left of the line).
+    void add_text(const Font& font, Vec2 pos, Color color, const char* text,
+                  const char* text_end = nullptr);
+
+    // Quad with explicit uvs — the low-level path used by text and images.
+    void add_quad_uv(const Rect& rect, Vec2 uv0, Vec2 uv1, uint32_t rgba,
+                     uint32_t texture_id);
+
+    size_t vertex_count() const { return vertices.size(); }
+    size_t index_count() const { return indices.size(); }
+
+private:
+    struct CmdState {
+        Rect clip;
+        uint32_t texture_id = kTextureIdSolid;
+    };
+
+    void ensure_command(uint32_t texture_id);
+    void push_quad(float x0, float y0, float x1, float y1, float u0, float v0,
+                   float u1, float v1, uint32_t rgba, uint32_t texture_id);
+    void add_poly_filled(const Vec2* points, size_t count, uint32_t rgba);
+
+    std::vector<Rect> clip_stack_;
+    uint32_t current_texture_ = UINT32_MAX;
+};
+
+} // namespace prism::r
