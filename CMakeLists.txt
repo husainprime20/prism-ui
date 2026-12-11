@@ -10,6 +10,10 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(MSVC)
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+    add_compile_options(/utf-8)
+endif()
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -68,8 +72,13 @@ set(PRISM_ENGINE_SOURCES
 
 if(WIN32)
     list(APPEND PRISM_ENGINE_SOURCES engine/platform/window_win32.cpp)
+    # Win32 windowing + DIB presentation.
+    set(PRISM_PLATFORM_LIBS user32 gdi32)
 elseif(UNIX)
     list(APPEND PRISM_ENGINE_SOURCES engine/platform/window_x11.cpp)
+    set(PRISM_PLATFORM_LIBS "")
+else()
+    set(PRISM_PLATFORM_LIBS "")
 endif()
 
 add_library(prismgui_obj OBJECT ${PRISM_ENGINE_SOURCES})
@@ -87,7 +96,7 @@ if(PRISM_BUILD_SHARED)
     target_include_directories(prismgui PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:include>)
-    target_link_libraries(prismgui PUBLIC ${CMAKE_DL_LIBS})
+    target_link_libraries(prismgui PUBLIC ${CMAKE_DL_LIBS} ${PRISM_PLATFORM_LIBS})
     set_target_properties(prismgui PROPERTIES
         VERSION ${PROJECT_VERSION}
         SOVERSION ${PROJECT_VERSION_MAJOR}
@@ -98,6 +107,7 @@ else()
     target_include_directories(prismgui PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:include>)
+    target_link_libraries(prismgui PUBLIC ${CMAKE_DL_LIBS} ${PRISM_PLATFORM_LIBS})
     add_library(prismgui::prismgui ALIAS prismgui)
 endif()
 
@@ -121,14 +131,14 @@ if(PRISM_BUILD_TESTS)
         "${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-    target_link_libraries(prism_tests PRIVATE ${CMAKE_DL_LIBS})
+    target_link_libraries(prism_tests PRIVATE ${CMAKE_DL_LIBS} ${PRISM_PLATFORM_LIBS})
     add_test(NAME unit_tests COMMAND prism_tests)
 
     add_executable(prism_c_abi_test tests/test_c_abi.c
         $<TARGET_OBJECTS:prismgui_obj>)
     target_include_directories(prism_c_abi_test PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(prism_c_abi_test PRIVATE ${CMAKE_DL_LIBS})
+    target_link_libraries(prism_c_abi_test PRIVATE ${CMAKE_DL_LIBS} ${PRISM_PLATFORM_LIBS})
     if(NOT MSVC)
         target_link_libraries(prism_c_abi_test PRIVATE m)
     endif()
@@ -151,9 +161,15 @@ if(PRISM_BUILD_EXAMPLES)
     foreach(example immediate_demo retained_demo)
         add_executable(${example} examples/${example}/main.cpp)
         target_link_libraries(${example} PRIVATE prismgui)
+        if(WIN32 AND PRISM_BUILD_SHARED)
+            target_compile_definitions(${example} PRIVATE PRISM_USE_SHARED)
+        endif()
     endforeach()
     add_executable(c_demo examples/c_demo/main.c)
     target_link_libraries(c_demo PRIVATE prismgui)
+    if(WIN32 AND PRISM_BUILD_SHARED)
+        target_compile_definitions(c_demo PRIVATE PRISM_USE_SHARED)
+    endif()
 endif()
 
 # ----------------------------------------------------------------- install --

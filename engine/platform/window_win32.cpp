@@ -14,9 +14,12 @@
 #include <windows.h>
 #include <windowsx.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <deque>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "engine/core/log.h"
@@ -93,7 +96,9 @@ public:
 
         width_ = config.width > 0 ? int(config.width) : 1280;
         height_ = config.height > 0 ? int(config.height) : 800;
-        const DWORD style = config.resizable ? (WS_OVERLAPPEDWINDOW) : (WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX);
+        const DWORD style = config.resizable
+                                ? DWORD(WS_OVERLAPPEDWINDOW)
+                                : DWORD(WS_OVERLAPPEDWINDOW & ~(WS_THICKFRAME | WS_MAXIMIZEBOX));
 
         RECT rect{0, 0, LONG(width_), LONG(height_)};
         AdjustWindowRect(&rect, style, FALSE);
