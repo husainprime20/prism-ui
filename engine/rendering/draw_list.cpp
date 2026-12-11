@@ -13,17 +13,23 @@ namespace {
 constexpr float kPi = 3.14159265358979323846f;
 
 // Tessellates a rounded rect into a convex-ish polygon (arc corners).
-void tessellate_rounded_rect(const Rect& rect, float rounding, std::vector<Vec2>& out) {
+// `segments` >= 2 forces a fixed per-corner arc resolution — used for stroke
+// rings where outer and inner paths must be point-aligned; when negative the
+// resolution is derived from the rounding radius.
+void tessellate_rounded_rect(const Rect& rect, float rounding, std::vector<Vec2>& out,
+                             int segments = -1) {
     out.clear();
     float r = clamp(rounding, 0.0f, std::min(rect.width, rect.height) * 0.5f);
-    if (r <= 0.5f) {
-        out.push_back({rect.x, rect.y});
-        out.push_back({rect.x + rect.width, rect.y});
-        out.push_back({rect.x + rect.width, rect.y + rect.height});
-        out.push_back({rect.x, rect.y + rect.height});
-        return;
+    if (segments < 2) {
+        if (r <= 0.5f) {
+            out.push_back({rect.x, rect.y});
+            out.push_back({rect.x + rect.width, rect.y});
+            out.push_back({rect.x + rect.width, rect.y + rect.height});
+            out.push_back({rect.x, rect.y + rect.height});
+            return;
+        }
+        segments = std::max(2, int(r * 0.75f) + 2);
     }
-    const int corner_segments = std::max(2, int(r * 0.75f) + 2);
     struct Corner {
         Vec2 center;
         float a0, a1;
@@ -35,10 +41,10 @@ void tessellate_rounded_rect(const Rect& rect, float rounding, std::vector<Vec2>
         {{x1 - r, y1 - r}, 0.0f, kPi * 0.5f},       // bottom-right
         {{x0 + r, y1 - r}, kPi * 0.5f, kPi},        // bottom-left
     };
-    out.reserve(size_t(corner_segments) * 4 + 4);
+    out.reserve(size_t(segments) * 4 + 4);
     for (const Corner& c : corners) {
-        for (int i = 0; i <= corner_segments; ++i) {
-            const float t = float(i) / float(corner_segments);
+        for (int i = 0; i <= segments; ++i) {
+            const float t = float(i) / float(segments);
             const float a = lerp(c.a0, c.a1, t);
             out.push_back({c.center.x + std::cos(a) * r, c.center.y + std::sin(a) * r});
         }
@@ -176,10 +182,13 @@ void DrawList::add_rect(const Rect& rect, Color color, float rounding, float thi
         return;
     }
     // Rounded stroke: outer rounded rect minus inner rounded rect rendered as
-    // a triangle strip between two tessellated rings.
+    // a triangle strip between two tessellated rings.  Both rings use the
+    // same per-corner arc resolution so their points stay aligned.
     std::vector<Vec2> outer, inner;
-    tessellate_rounded_rect(rect, rounding, outer);
-    tessellate_rounded_rect(rect.expand(-t), std::max(rounding - t, 0.0f), inner);
+    const float r_outer = clamp(rounding, 0.0f, std::min(rect.width, rect.height) * 0.5f);
+    const int segments = std::max(2, int(r_outer * 0.75f) + 2);
+    tessellate_rounded_rect(rect, rounding, outer, segments);
+    tessellate_rounded_rect(rect.expand(-t), std::max(rounding - t, 0.0f), inner, segments);
     const size_t n = std::min(outer.size(), inner.size());
     if (n < 3) {
         return;

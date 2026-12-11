@@ -462,6 +462,12 @@ class Context:
     def set_theme(self, theme: str) -> None:
         _check(_lib.prism_set_theme(self._handle, theme.encode()))
 
+    def set_next_window_pos(self, x: float, y: float) -> None:
+        _lib.prism_set_next_window_pos(self._handle, c_float(x), c_float(y))
+
+    def set_next_window_size(self, w: float, h: float) -> None:
+        _lib.prism_set_next_window_size(self._handle, c_float(w), c_float(h))
+
     def mouse_pos(self):
         return _lib.prism_get_mouse_pos(self._handle)
 
