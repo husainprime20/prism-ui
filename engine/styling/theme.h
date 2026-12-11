@@ -34,12 +34,21 @@ struct Theme {
     Color check_mark;
     Color slider_track;
     Color slider_fill;
+    Color slider_grab;        // handle fill
+    Color slider_grab_border;
     Color input_bg;
     Color input_border;
     Color input_text;
     Color caret;
     Color separator;
     Color progress_fill;
+
+    // --- v2 styling: layered surfaces ---
+    Color panel_bg_top;       // panel body gradient (top)
+    Color button_top;         // button gradient (top)
+    Color accent_top;         // accent fill gradient (top) — checkbox, slider fill
+    Color title_accent;       // accent strip on panel title bars
+    Color border_highlight;   // subtle inner top highlight on surfaces
 
     // --- metrics (logical pixels) ---
     float window_rounding;
@@ -53,6 +62,9 @@ struct Theme {
     float indent_spacing;
     float grab_min_size;      // slider grab minimum width
     float shadow_size;
+
+    // --- animation ---
+    float animation_speed;    // transition rate (1 / seconds)
 
     // --- typography ---
     float font_size;

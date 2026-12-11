@@ -14,6 +14,7 @@
 
 #include "engine/core/log.h"
 #include "engine/platform/platform.h"
+#include "engine/rendering/gpu_backend.h"
 #include "engine/rendering/png.h"
 #include "engine/widgets/immediate.h"
 #include "engine/widgets/retained.h"
@@ -686,6 +687,78 @@ prism_status prism_platform_window_push_event(prism_platform_window* window,
         return PRISM_ERR_INVALID_ARGUMENT;
     }
     return window->impl->push_event(*event);
+}
+
+// ------------------------------------------------------------------ GPU ----
+
+struct prism_gpu_device {
+    std::unique_ptr<prism::gpu::Device> impl;
+    uint32_t width = 0, height = 0;
+};
+
+prism_gpu_device* prism_gpu_device_create(prism_platform_window* window, prism_gpu_api api,
+                                          uint32_t width, uint32_t height) {
+    if (!window || !window->impl) {
+        return nullptr;
+    }
+    void* native_display = window->impl->native_display();
+    void* native_window = window->impl->native_window();
+    if (!native_window) {
+        return nullptr; // headless window: no GPU surface
+    }
+    auto dev = prism::gpu::create_device(static_cast<prism::gpu::Api>(api), native_display,
+                                         native_window, int(width), int(height));
+    if (!dev) {
+        return nullptr;
+    }
+    auto* out = new (std::nothrow) prism_gpu_device;
+    if (!out) {
+        return nullptr;
+    }
+    out->impl = std::move(dev);
+    out->width = width > 0 ? width : 1;
+    out->height = height > 0 ? height : 1;
+    return out;
+}
+
+void prism_gpu_device_destroy(prism_gpu_device* device) {
+    delete device;
+}
+
+const char* prism_gpu_device_backend(const prism_gpu_device* device) {
+    return device && device->impl ? device->impl->name() : "none";
+}
+
+prism_status prism_gpu_device_resize(prism_gpu_device* device, uint32_t width,
+                                     uint32_t height) {
+    if (!device || !device->impl || width == 0 || height == 0) {
+        return PRISM_ERR_INVALID_ARGUMENT;
+    }
+    device->width = width;
+    device->height = height;
+    return device->impl->resize(int(width), int(height)) ? PRISM_OK : PRISM_ERR_PLATFORM;
+}
+
+prism_status prism_gpu_device_render(prism_gpu_device* device, prism_context* ctx) {
+    if (!device || !device->impl || !ctx || !ctx->impl) {
+        return PRISM_ERR_INVALID_ARGUMENT;
+    }
+    const prism::im::Context& c = *ctx->impl;
+    const float scale = c.display_width() > 0.0f ? float(device->width) / c.display_width()
+                                                 : 1.0f;
+    const prism::r::Font& font = c.font();
+    prism::gpu::AtlasTexture atlas{font.atlas_pixels(), font.atlas_width(),
+                                   font.atlas_height()};
+    return device->impl->render(c.draw_list(), atlas, scale, c.theme().window_bg)
+               ? PRISM_OK
+               : PRISM_ERR_PLATFORM;
+}
+
+prism_status prism_gpu_device_present(prism_gpu_device* device) {
+    if (!device || !device->impl) {
+        return PRISM_ERR_INVALID_ARGUMENT;
+    }
+    return device->impl->present() ? PRISM_OK : PRISM_ERR_PLATFORM;
 }
 
 } // extern "C"

@@ -461,6 +461,41 @@ PRISM_API const char *prism_platform_window_backend(const prism_platform_window 
 PRISM_API prism_status prism_platform_window_push_event(prism_platform_window *window,
                                                         const prism_event *event);
 
+/* ------------------------------------------------------------------ */
+/* GPU rendering devices                                               */
+/* ------------------------------------------------------------------ */
+
+/** Opaque GPU rendering device (OpenGL 3.3 / Vulkan 1.1). */
+typedef struct prism_gpu_device prism_gpu_device;
+
+typedef enum prism_gpu_api {
+    PRISM_GPU_API_AUTO = 0,   /**< Vulkan first, then OpenGL */
+    PRISM_GPU_API_OPENGL = 1,
+    PRISM_GPU_API_VULKAN = 2
+} prism_gpu_api;
+
+/**
+ * Creates a GPU device for an OS window.  Returns NULL when the requested
+ * API (or, for AUTO, every GPU API) is unavailable — callers fall back to
+ * prism_render_software().  `width`/`height` are the target pixel size.
+ */
+PRISM_API prism_gpu_device *prism_gpu_device_create(prism_platform_window *window,
+                                                    prism_gpu_api api, uint32_t width,
+                                                    uint32_t height);
+PRISM_API void prism_gpu_device_destroy(prism_gpu_device *device);
+/** Name of the active backend: "opengl" or "vulkan". */
+PRISM_API const char *prism_gpu_device_backend(const prism_gpu_device *device);
+PRISM_API prism_status prism_gpu_device_resize(prism_gpu_device *device, uint32_t width,
+                                               uint32_t height);
+/**
+ * Renders the context's current display list (end_frame'd or not) into the
+ * device backbuffer using the context's font atlas and window background.
+ */
+PRISM_API prism_status prism_gpu_device_render(prism_gpu_device *device,
+                                               prism_context *ctx);
+/** Presents the rendered backbuffer to the window. */
+PRISM_API prism_status prism_gpu_device_present(prism_gpu_device *device);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

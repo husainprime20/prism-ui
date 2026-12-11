@@ -164,6 +164,57 @@ void DrawList::add_rect_filled(const Rect& rect, Color color, float rounding) {
     add_poly_filled(pts.data(), pts.size(), color.to_u32());
 }
 
+void DrawList::add_poly_filled_vcol(const Vec2* points, const uint32_t* colors, size_t count) {
+    if (count < 3 || clip_stack_.back().empty()) {
+        return;
+    }
+    if (vertices.size() + count > 65535u) {
+        assert(false && "draw list vertex budget exceeded (65535)");
+        return;
+    }
+    ensure_command(kTextureIdSolid);
+    const uint16_t base = uint16_t(vertices.size());
+    for (size_t i = 0; i < count; ++i) {
+        vertices.push_back({points[i].x, points[i].y, 0.0f, 0.0f, colors[i]});
+    }
+    for (size_t i = 2; i < count; ++i) {
+        indices.push_back(base);
+        indices.push_back(base + uint16_t(i - 1));
+        indices.push_back(base + uint16_t(i));
+        commands.back().index_count += 3;
+    }
+}
+
+void DrawList::add_rect_filled_gradient(const Rect& rect, Color top, Color bottom,
+                                        float rounding) {
+    if (rect.empty() || (top.a <= 0.0f && bottom.a <= 0.0f)) {
+        return;
+    }
+    auto lerp_c = [](Color a, Color b, float t) {
+        return Color{a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t,
+                     a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
+    };
+    const float inv_h = rect.height > 0.0f ? 1.0f / rect.height : 0.0f;
+    if (rounding <= 0.5f) {
+        const Vec2 pts[4] = {{rect.x, rect.y},
+                             {rect.x + rect.width, rect.y},
+                             {rect.x + rect.width, rect.y + rect.height},
+                             {rect.x, rect.y + rect.height}};
+        const uint32_t cols[4] = {top.to_u32(), top.to_u32(), bottom.to_u32(),
+                                  bottom.to_u32()};
+        add_poly_filled_vcol(pts, cols, 4);
+        return;
+    }
+    std::vector<Vec2> pts;
+    tessellate_rounded_rect(rect, rounding, pts);
+    std::vector<uint32_t> cols(pts.size());
+    for (size_t i = 0; i < pts.size(); ++i) {
+        const float t = clamp((pts[i].y - rect.y) * inv_h, 0.0f, 1.0f);
+        cols[i] = lerp_c(top, bottom, t).to_u32();
+    }
+    add_poly_filled_vcol(pts.data(), cols.data(), pts.size());
+}
+
 void DrawList::add_rect(const Rect& rect, Color color, float rounding, float thickness) {
     if (rect.empty() || color.a <= 0.0f) {
         return;

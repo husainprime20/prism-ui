@@ -182,6 +182,9 @@ public:
 
     const char* backend_name() const override { return "win32"; }
 
+    void* native_display() const override { return hwnd_; }
+    void* native_window() const override { return hwnd_; }
+
 private:
     void ensure_dib(int width, int height) {
         if (memory_dc_ && dib_width_ == width && dib_height_ == height) {

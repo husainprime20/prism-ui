@@ -423,6 +423,13 @@ _bind("prism_platform_window_get_size", None, [c_void_p, POINTER(c_float), POINT
 _bind("prism_platform_window_backend", c_char_p, [c_void_p])
 _bind("prism_platform_window_push_event", c_int32, [c_void_p, POINTER(Event)])
 
+_bind("prism_gpu_device_create", c_void_p, [c_void_p, c_int32, c_uint32, c_uint32])
+_bind("prism_gpu_device_destroy", None, [c_void_p])
+_bind("prism_gpu_device_backend", c_char_p, [c_void_p])
+_bind("prism_gpu_device_resize", c_int32, [c_void_p, c_uint32, c_uint32])
+_bind("prism_gpu_device_render", c_int32, [c_void_p, c_void_p])
+_bind("prism_gpu_device_present", c_int32, [c_void_p])
+
 
 # --------------------------------------------------------------------------
 # Helpers
@@ -748,3 +755,54 @@ class PlatformWindow:
 
     def push_event(self, event: Event) -> None:
         _check(_lib.prism_platform_window_push_event(self._handle, ctypes.byref(event)))
+
+
+class GpuDevice:
+    """GPU rendering device (OpenGL 3.3 / Vulkan) for a PlatformWindow.
+
+    Replaces the software rasterizer for presentation: call render(ctx) with
+    the display list of a finished frame, then present().  Raises RuntimeError
+    when no GPU API is available — fall back to Context.render() + window.present().
+    """
+
+    _APIS = {"auto": 0, "opengl": 1, "gl": 1, "vulkan": 2, "vk": 2}
+
+    def __init__(
+        self,
+        window: PlatformWindow,
+        api: str = "auto",
+        width: int = 0,
+        height: int = 0,
+    ):
+        self._window = window  # keep alive: the device targets its surface
+        self._handle = c_void_p()
+        if width <= 0 or height <= 0:
+            w, h = window.size()
+            width, height = int(w), int(h)
+        handle = _lib.prism_gpu_device_create(
+            window._handle, self._APIS.get(api, 0), width, height
+        )
+        if not handle:
+            raise RuntimeError(f"no GPU backend available (requested: {api})")
+        self._handle = handle
+
+    def backend(self) -> str:
+        return _lib.prism_gpu_device_backend(self._handle).decode()
+
+    def resize(self, width: int, height: int) -> None:
+        _check(_lib.prism_gpu_device_resize(self._handle, width, height))
+
+    def render(self, ctx: Context) -> None:
+        """Renders the context's current display list into the backbuffer."""
+        _check(_lib.prism_gpu_device_render(self._handle, ctx._handle))
+
+    def present(self) -> None:
+        _check(_lib.prism_gpu_device_present(self._handle))
+
+    def close(self) -> None:
+        if getattr(self, "_handle", None):
+            _lib.prism_gpu_device_destroy(self._handle)
+            self._handle = None
+
+    def __del__(self):
+        self.close()

@@ -187,11 +187,12 @@ def run_headless(out_dir: str) -> None:
           f"status={state['status']!r}")
 
 
-def run_live() -> None:
+def run_live(gpu: str = "auto") -> None:
     """Interactive loop in a native window (Win32/X11); needs a display.
 
-    Performance model: the CPU rasterizer is render-bound (~tens of ms per
-    frame at window size), so the loop only renders when something actually
+    Rendering: GPU (OpenGL 3.3 / Vulkan) when available — `gpu` selects the
+    API ("auto" = Vulkan then OpenGL) — with the software rasterizer as the
+    fallback/reference path.  The loop only renders when something actually
     changed (input, resize, state) and idles at ~0% CPU otherwise.  Events
     are edge-triggered per frame and must be pushed AFTER begin_frame so
     widget submission sees the click/release edges.
@@ -201,6 +202,17 @@ def run_live() -> None:
     win = prismgui.PlatformWindow(title="PRISM//PANEL", width=int(CANVAS_W),
                                   height=int(CANVAS_H), resizable=True, high_dpi=True)
     ui = prismgui.Context(theme="dark")
+
+    device = None
+    if gpu not in ("software", "off"):
+        try:
+            device = prismgui.GpuDevice(win, api=gpu)
+            print(f"rendering with {device.backend()} backend")
+        except RuntimeError as exc:
+            print(f"{exc} — falling back to software rasterizer")
+    else:
+        print("rendering with software rasterizer")
+
     state = default_state()
     w = h = 0
     dirty = True
@@ -213,6 +225,8 @@ def run_live() -> None:
         nw, nh = max(1, int(ww)), max(1, int(wh))
         if (nw, nh) != (w, h):
             w, h = nw, nh
+            if device is not None:
+                device.resize(w, h)
             dirty = True
         if events:
             dirty = True
@@ -223,13 +237,19 @@ def run_live() -> None:
                 ui.push_event(ev)
             submit(ui, state)
             ui.end_frame()
-            rgba = ui.render(w, h)
-            win.present(bytes(rgba), w, h)
+            if device is not None:
+                device.render(ui)
+                device.present()
+            else:
+                rgba = ui.render(w, h)
+                win.present(bytes(rgba), w, h)
             dirty = False
         else:
             # Nothing changed: keep the Win32/X11 message pump responsive
             # without burning a core on redundant rendering.
             time.sleep(0.01)
+    if device is not None:
+        device.close()
     print("window closed")
 
 
@@ -237,10 +257,17 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--live", action="store_true", help="interactive native window")
     ap.add_argument("--out", default=".", help="PNG output directory (headless mode)")
+    ap.add_argument(
+        "--gpu",
+        default="auto",
+        choices=["auto", "gl", "opengl", "vk", "vulkan", "software", "off"],
+        help="GPU rendering backend for --live: auto = Vulkan then OpenGL "
+             "(software fallback); 'software' forces the CPU rasterizer",
+    )
     args = ap.parse_args()
 
     if args.live:
-        run_live()
+        run_live(gpu=args.gpu)
     else:
         os.makedirs(args.out, exist_ok=True)
         run_headless(args.out)

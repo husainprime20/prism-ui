@@ -48,6 +48,10 @@ public:
     void set_theme(const char* theme_name);
     const Theme& theme() const { return theme_; }
     const r::Font& font() const { return *font_; }
+    // Logical display size of the current frame (GPU backends compute their
+    // logical->pixel scale from it).
+    float display_width() const { return frame_.display_width; }
+    float display_height() const { return frame_.display_height; }
 
     void begin_frame(const FrameParams& params);
     void end_frame();
@@ -111,6 +115,12 @@ private:
         bool clicked = false;
     };
     Interaction interact(uint32_t id, const Rect& rect);
+
+    // Per-widget animation state: eases toward 0/1 across frames.
+    float anim_toward(uint32_t id, bool target, float speed_scale = 1.0f);
+    std::unordered_map<uint32_t, float> anim_;
+    double last_time_ = -1.0;
+    float dt_ = 1.0f / 60.0f;
 
     float content_width() const;
     Rect row_rect(float height) const;          // full content width at cursor

@@ -45,6 +45,11 @@ public:
 
     // Shape primitives.  `rounding` is a corner radius in pixels.
     void add_rect_filled(const Rect& rect, Color color, float rounding = 0.0f);
+    // Vertical two-color gradient fill (rounded via tessellation).
+    void add_rect_filled_gradient(const Rect& rect, Color top, Color bottom,
+                                  float rounding = 0.0f);
+    // Filled convex polygon with per-vertex colors (gradient support).
+    void add_poly_filled_vcol(const Vec2* points, const uint32_t* colors, size_t count);
     void add_rect(const Rect& rect, Color color, float rounding = 0.0f, float thickness = 1.0f);
     void add_line(Vec2 a, Vec2 b, Color color, float thickness = 1.0f);
     void add_convex_poly(const Vec2* points, size_t count, Color color);

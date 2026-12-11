@@ -58,6 +58,9 @@ set(PRISM_ENGINE_SOURCES
     engine/core/log.cpp
     engine/rendering/draw_list.cpp
     engine/rendering/font.cpp
+    engine/rendering/gpu_factory.cpp
+    engine/rendering/gpu_gl.cpp
+    engine/rendering/gpu_vk.cpp
     engine/rendering/png.cpp
     engine/styling/theme.cpp
     engine/events/input.cpp
@@ -87,6 +90,7 @@ target_include_directories(prismgui_obj
     PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/x11/include")
 target_link_libraries(prismgui_obj PUBLIC ${CMAKE_DL_LIBS})
 target_compile_definitions(prismgui_obj PRIVATE PRISM_BUILD_SHARED)

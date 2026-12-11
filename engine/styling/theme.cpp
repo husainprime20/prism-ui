@@ -38,6 +38,14 @@ Theme make_dark() {
     t.separator = Color::rgba8(255, 255, 255, 24);
     t.progress_fill = t.accent;
 
+    t.panel_bg_top = Color::rgba8(41, 46, 58);
+    t.button_top = Color::rgba8(63, 70, 85);
+    t.accent_top = Color::rgba8(122, 162, 255);
+    t.title_accent = t.accent;
+    t.border_highlight = Color::rgba8(255, 255, 255, 14);
+    t.slider_grab = Color::rgba8(232, 236, 244);
+    t.slider_grab_border = Color::rgba8(255, 255, 255, 60);
+
     t.window_rounding = 10.0f;
     t.window_padding_x = 14.0f;
     t.window_padding_y = 12.0f;
@@ -51,6 +59,7 @@ Theme make_dark() {
     t.indent_spacing = 18.0f;
     t.grab_min_size = 12.0f;
     t.shadow_size = 12.0f;
+    t.animation_speed = 7.0f;
     t.font_size = 16.0f;
     return t;
 }
@@ -86,6 +95,14 @@ Theme make_light() {
     t.separator = Color::rgba8(15, 20, 30, 28);
     t.progress_fill = t.accent;
 
+    t.panel_bg_top = Color::rgba8(252, 252, 254);
+    t.button_top = Color::rgba8(245, 247, 251);
+    t.accent_top = Color::rgba8(92, 138, 245);
+    t.title_accent = t.accent;
+    t.border_highlight = Color::rgba8(255, 255, 255, 180);
+    t.slider_grab = Color::rgba8(255, 255, 255);
+    t.slider_grab_border = Color::rgba8(15, 20, 30, 60);
+
     t.window_rounding = 10.0f;
     t.window_padding_x = 14.0f;
     t.window_padding_y = 12.0f;
@@ -99,6 +116,7 @@ Theme make_light() {
     t.indent_spacing = 18.0f;
     t.grab_min_size = 12.0f;
     t.shadow_size = 12.0f;
+    t.animation_speed = 7.0f;
     t.font_size = 16.0f;
     return t;
 }
