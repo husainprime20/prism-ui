@@ -1,0 +1,55 @@
+// engine/widgets/painter.h — theme-aware widget painting primitives.
+//
+// Shared infrastructure: both the immediate-mode API and the retained-mode
+// widget tree render through these routines, guaranteeing identical
+// appearance and behavior across paradigms.
+#pragma once
+
+#include "engine/core/types.h"
+#include "engine/rendering/draw_list.h"
+#include "engine/rendering/font.h"
+#include "engine/styling/theme.h"
+
+namespace prism::ui {
+
+class Painter {
+public:
+    Painter(r::DrawList& draw, const r::Font& font, const Theme& theme)
+        : draw_(draw), font_(font), theme_(theme) {}
+
+    r::DrawList& draw() const { return draw_; }
+    const r::Font& font() const { return font_; }
+    const Theme& theme() const { return theme_; }
+
+    Vec2 measure_text(const char* text, const char* text_end = nullptr) const {
+        return font_.measure(text, text_end);
+    }
+    void text(Vec2 pos, const char* text, const char* text_end, Color color) const;
+    void text(Vec2 pos, const char* str, Color color) const {
+        text(pos, str, nullptr, color);
+    }
+
+    // Soft drop shadow + body + border for panels and large surfaces.
+    void elevated_panel(const Rect& rect, float rounding) const;
+    void panel_background(const Rect& panel, const char* title, bool focused) const;
+
+    void button(const Rect& rect, const char* label, bool hovered, bool held) const;
+    void checkbox_box(const Rect& box, bool checked, bool hovered, bool held) const;
+    void slider_track(const Rect& track, float fraction, const char* value_text,
+                      bool hovered, bool held) const;
+    void input_frame(const Rect& rect, const char* text, const char* text_end,
+                     size_t caret_byte, bool focused) const;
+    void progress_bar(const Rect& rect, float fraction, const char* overlay) const;
+    void separator(const Rect& rect) const;
+
+    // Splits "Label##hidden" into visible text (before "##").
+    static void split_label(const char* label, const char** text_begin,
+                            const char** text_end);
+
+private:
+    r::DrawList& draw_;
+    const r::Font& font_;
+    const Theme& theme_;
+};
+
+} // namespace prism::ui
