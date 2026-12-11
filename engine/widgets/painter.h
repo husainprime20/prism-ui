@@ -33,12 +33,17 @@ public:
     void elevated_panel(const Rect& rect, float rounding) const;
     void panel_background(const Rect& panel, const char* title, bool focused) const;
 
-    void button(const Rect& rect, const char* label, bool hovered, bool held) const;
-    void checkbox_box(const Rect& box, bool checked, bool hovered, bool held) const;
+    // The hover_t/active_t/check_t/focus_t arguments carry animation state
+    // in [0, 1]; pass -1 to derive them from the bool flags (static look).
+    void button(const Rect& rect, const char* label, bool hovered, bool held,
+                float hover_t = -1.0f, float active_t = -1.0f) const;
+    void checkbox_box(const Rect& box, bool checked, bool hovered, bool held,
+                      float check_t = -1.0f) const;
     void slider_track(const Rect& track, float fraction, const char* value_text,
-                      bool hovered, bool held) const;
+                      bool hovered, bool held, float hover_t = -1.0f,
+                      float active_t = -1.0f) const;
     void input_frame(const Rect& rect, const char* text, const char* text_end,
-                     size_t caret_byte, bool focused) const;
+                     size_t caret_byte, bool focused, float focus_t = -1.0f) const;
     void progress_bar(const Rect& rect, float fraction, const char* overlay) const;
     void separator(const Rect& rect) const;
 

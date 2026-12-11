@@ -86,6 +86,18 @@ void Context::set_theme(const char* theme_name) {
 void Context::begin_frame(const FrameParams& params) {
     frame_ = params;
     in_frame_ = true;
+    // Frame delta for animations: derived from the clock when provided.
+    if (params.time_seconds > 0.0) {
+        dt_ = last_time_ >= 0.0
+                  ? float(std::min(std::max(params.time_seconds - last_time_, 0.0), 0.1))
+                  : 1.0f / 60.0f;
+        if (dt_ <= 0.0f) {
+            dt_ = 1.0f / 1000.0f;
+        }
+        last_time_ = params.time_seconds;
+    } else {
+        dt_ = 1.0f / 60.0f;
+    }
     input_.begin_frame();
     draw_.reset(Rect{0.0f, 0.0f, params.display_width, params.display_height});
 
@@ -206,6 +218,18 @@ Context::Interaction Context::interact(uint32_t id, const Rect& rect) {
     last_item_hovered_ = ix.hovered;
     last_item_active_ = ix.held;
     return ix;
+}
+
+float Context::anim_toward(uint32_t id, bool target, float speed_scale) {
+    float& v = anim_[id];
+    const float goal = target ? 1.0f : 0.0f;
+    const float step = theme_.animation_speed * speed_scale * dt_;
+    if (v < goal) {
+        v = std::min(goal, v + step);
+    } else if (v > goal) {
+        v = std::max(goal, v - step);
+    }
+    return v;
 }
 
 Vec2 Context::text_size(const char* text, const char* text_end) const {
@@ -337,7 +361,9 @@ bool Context::button_sized(const char* label, Vec2 size) {
     const Interaction ix = interact(id, rect);
 
     ui::Painter painter(draw_, *font_, theme_);
-    painter.button(rect, label, ix.hovered, ix.held);
+    painter.button(rect, label, ix.hovered, ix.held,
+                   anim_toward(id * 2654435761u + 1u, ix.hovered),
+                   anim_toward(id * 2654435761u + 2u, ix.held, 1.6f));
     advance_after_item(rect);
     return ix.clicked;
 }
@@ -371,7 +397,8 @@ bool Context::checkbox(const char* label, bool* value) {
                    box_size};
     const Vec2 ts = text_size(b, e);
     painter.text({rect.x, rect.y + (h - ts.y) * 0.5f}, b, e, theme_.text);
-    painter.checkbox_box(box, *value, ix.hovered, ix.held);
+    painter.checkbox_box(box, *value, ix.hovered, ix.held,
+                         anim_toward(id * 2654435761u + 3u, *value, 1.8f));
     advance_after_item(rect);
     return changed;
 }
@@ -412,7 +439,9 @@ bool Context::slider_float(const char* label, float* value, float v_min, float v
 
     ui::Painter painter(draw_, *font_, theme_);
     painter.text({rect.x, rect.y + (h - ts.y) * 0.5f}, b, e, theme_.text);
-    painter.slider_track(track, fraction, buf, ix.hovered, ix.held);
+    painter.slider_track(track, fraction, buf, ix.hovered, ix.held,
+                         anim_toward(id * 2654435761u + 4u, ix.hovered),
+                         anim_toward(id * 2654435761u + 5u, ix.held, 1.6f));
     advance_after_item(rect);
     return changed;
 }
@@ -486,7 +515,8 @@ bool Context::input_text(const char* label, char* buf, size_t buf_size) {
 
     ui::Painter painter(draw_, *font_, theme_);
     painter.text({rect.x, rect.y + (h - ts.y) * 0.5f}, b, e, theme_.text);
-    painter.input_frame(frame, buf, buf + std::strlen(buf), state.caret, active);
+    painter.input_frame(frame, buf, buf + std::strlen(buf), state.caret, active,
+                        anim_toward(id * 2654435761u + 6u, active, 1.4f));
     advance_after_item(rect);
     return changed;
 }
