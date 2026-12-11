@@ -40,6 +40,10 @@ struct X11Api {
     int (*XDefaultDepth)(Display*, int) = nullptr;
     Window (*XCreateSimpleWindow)(Display*, Window, int, int, unsigned int, unsigned int,
                                   unsigned int, unsigned long, unsigned long) = nullptr;
+    Window (*XCreateWindow)(Display*, Window, int, int, unsigned int, unsigned int,
+                            unsigned int, int, unsigned int, Visual*, unsigned long,
+                            XSetWindowAttributes*) = nullptr;
+    int (*XFree)(void*) = nullptr;
     int (*XDestroyWindow)(Display*, Window) = nullptr;
     int (*XMapWindow)(Display*, Window) = nullptr;
     int (*XStoreName)(Display*, Window, const char*) = nullptr;
@@ -84,6 +88,8 @@ struct X11Api {
         sym(XDefaultVisual, "XDefaultVisual");
         sym(XDefaultDepth, "XDefaultDepth");
         sym(XCreateSimpleWindow, "XCreateSimpleWindow");
+        sym(XCreateWindow, "XCreateWindow");
+        sym(XFree, "XFree");
         sym(XDestroyWindow, "XDestroyWindow");
         sym(XMapWindow, "XMapWindow");
         sym(XStoreName, "XStoreName");
@@ -160,9 +166,48 @@ public:
         visual_ = api_->XDefaultVisual(display_, screen);
         depth_ = api_->XDefaultDepth(display_, screen);
 
+        // Prefer a GLX-capable visual when libGL is present so the window can
+        // host OpenGL/Vulkan swapchains.  Falls back to the default visual.
+        struct __GLXFBConfigRec;
+        using GLXFBConfig = struct __GLXFBConfigRec*;
+        if (void* libgl = dlopen("libGL.so.1", RTLD_LAZY | RTLD_LOCAL)) {
+            using ChooseFn = GLXFBConfig* (*)(Display*, int, const int*, int*);
+            using VisFn = XVisualInfo* (*)(Display*, GLXFBConfig);
+            auto choose = reinterpret_cast<ChooseFn>(dlsym(libgl, "glXChooseFBConfig"));
+            auto getvis = reinterpret_cast<VisFn>(dlsym(libgl, "glXGetVisualFromFBConfig"));
+            if (choose && getvis) {
+                const int attribs[] = {0x8001 /*GLX_X_VISUAL_TYPE*/,
+                                       0x8002 /*GLX_TRUE_COLOR*/, 0x8010 /*GLX_DRAWABLE_TYPE*/,
+                                       0x00000004 /*GLX_WINDOW_BIT*/, 0x8011 /*GLX_RENDER_TYPE*/,
+                                       0x00000008 /*GLX_RGBA_BIT*/, 0};
+                int n = 0;
+                if (GLXFBConfig* configs = choose(display_, screen, attribs, &n)) {
+                    if (n > 0) {
+                        if (XVisualInfo* vi = getvis(display_, configs[0])) {
+                            visual_ = vi->visual;
+                            depth_ = vi->depth;
+                            api_->XFree(vi);
+                        }
+                    }
+                    api_->XFree(configs);
+                }
+            }
+            dlclose(libgl);
+        }
+
         width_ = config.width > 0 ? config.width : 1280;
         height_ = config.height > 0 ? config.height : 800;
-        window_ = api_->XCreateSimpleWindow(display_, root, 64, 64, width_, height_, 0, 0, 0);
+        Visual* default_visual = api_->XDefaultVisual(display_, screen);
+        if (api_->XCreateWindow && visual_ != default_visual) {
+            XSetWindowAttributes swa{};
+            swa.background_pixel = 0;
+            window_ =
+                api_->XCreateWindow(display_, root, 64, 64, width_, height_, 0, depth_,
+                                    1 /*InputOutput*/, visual_, 0x2 /*CWBackPixel*/, &swa);
+        } else {
+            window_ =
+                api_->XCreateSimpleWindow(display_, root, 64, 64, width_, height_, 0, 0, 0);
+        }
         if (!window_) {
             return false;
         }
@@ -245,6 +290,9 @@ public:
     }
 
     const char* backend_name() const override { return "x11"; }
+
+    void* native_display() const override { return display_; }
+    void* native_window() const override { return reinterpret_cast<void*>(window_); }
 
 private:
     bool translate(const XEvent& ev, prism_event& out) {

@@ -48,6 +48,10 @@ public:
     void set_theme(const char* theme_name);
     const Theme& theme() const { return theme_; }
     const r::Font& font() const { return *font_; }
+    // Logical display size of the current frame (GPU backends compute their
+    // logical->pixel scale from it).
+    float display_width() const { return frame_.display_width; }
+    float display_height() const { return frame_.display_height; }
 
     void begin_frame(const FrameParams& params);
     void end_frame();

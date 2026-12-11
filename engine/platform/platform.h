@@ -23,6 +23,14 @@ public:
                                  uint32_t stride) = 0;
     virtual void size(float& out_width, float& out_height) const = 0;
     virtual const char* backend_name() const = 0;
+    // Native handles for GPU backends (null for headless):
+    //   Windows: both return HWND; X11: Display* and X11 Window.
+    virtual void* native_display() const {
+        return nullptr;
+    }
+    virtual void* native_window() const {
+        return nullptr;
+    }
     // Synthetic event injection ("headless" backend only).
     virtual prism_status push_event(const prism_event&) {
         return PRISM_ERR_UNSUPPORTED;

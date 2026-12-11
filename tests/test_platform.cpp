@@ -1,6 +1,7 @@
 // tests/test_platform.cpp — headless window backend + factory fallbacks.
 #include "engine/platform/platform.h"
 #include "engine/platform/window_headless.h"
+#include "engine/rendering/gpu_backend.h"
 #include "tests/test_framework.h"
 
 #include <cstring>
@@ -95,4 +96,25 @@ TEST(factory_auto_falls_back_or_uses_native) {
     const char* name = window->backend_name();
     CHECK(std::strcmp(name, "headless") == 0 || std::strcmp(name, "x11") == 0 ||
           std::strcmp(name, "win32") == 0);
+}
+
+TEST(gpu_device_fails_gracefully_without_native_window) {
+    // Headless windows expose no native handles: every GPU API must decline
+    // cleanly (nullptr) so callers fall back to the software rasterizer.
+    prism_window_config config{};
+    config.struct_size = sizeof(config);
+    config.title = "gpu-test";
+    config.width = 64;
+    config.height = 64;
+    config.backend = "headless";
+    prism_status status = PRISM_ERR_STATE;
+    auto window = plat::create_window(config, &status);
+    CHECK(window != nullptr);
+    CHECK(window->native_display() == nullptr);
+    CHECK(window->native_window() == nullptr);
+    for (gpu::Api api : {gpu::Api::Auto, gpu::Api::OpenGL, gpu::Api::Vulkan}) {
+        auto dev = gpu::create_device(api, window->native_display(),
+                                      window->native_window(), 64, 64);
+        CHECK(dev == nullptr);
+    }
 }
