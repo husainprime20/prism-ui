@@ -31,5 +31,7 @@ mkdir -p demo_out
 ./bin/c_demo
 PRISMGUI_LIBRARY="$ROOT/build/libprismgui.so" PRISMGUI_ROOT="$ROOT" \
     python3 "$ROOT/examples/python_demo/demo.py"
+PRISMGUI_LIBRARY="$ROOT/build/libprismgui.so" PRISMGUI_ROOT="$ROOT" \
+    python3 "$ROOT/examples/cheat_panel/cheat_panel.py" --out demo_out
 
 echo "==> Done. Frames are in build/demo_out/ and build/c_demo_frame.png"
