@@ -107,7 +107,7 @@ public:
         if (config.title) {
             const int len = MultiByteToWideChar(CP_UTF8, 0, config.title, -1, nullptr, 0);
             if (len > 0) {
-                std::vector<wchar_t> buf(size_t(len));
+                std::vector<wchar_t> buf(static_cast<size_t>(len));
                 MultiByteToWideChar(CP_UTF8, 0, config.title, -1, buf.data(), len);
                 title.assign(buf.data());
             }
