@@ -193,18 +193,20 @@ def run_live() -> None:
                                   height=int(CANVAS_H), resizable=True, high_dpi=True)
     ui = prismgui.Context(theme="dark")
     state = default_state()
-    w, h = int(CANVAS_W), int(CANVAS_H)
     while not win.should_close():
-        ww, wh = win.get_size()
+        ww, wh = win.size()
         w, h = max(1, int(ww)), max(1, int(wh))
         for ev in win.poll_events():
+            if ev.type == prismgui.PRISM_EVENT_WINDOW_CLOSE:
+                win.request_close()
             ui.push_event(ev)
         state["frame"] += 1
-        ui.begin_frame(float(w), float(h), dpi_scale=win.dpi_scale() if hasattr(win, "dpi_scale") else 1.0)
+        ui.begin_frame(float(w), float(h))
         submit(ui, state)
         ui.end_frame()
         rgba = ui.render(w, h)
         win.present(bytes(rgba), w, h)
+    print("window closed")
 
 
 def main() -> None:
