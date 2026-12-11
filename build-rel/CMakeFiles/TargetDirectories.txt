@@ -1,0 +1,14 @@
+/home/user/prism-ui/build-rel/CMakeFiles/prismgui_obj.dir
+/home/user/prism-ui/build-rel/CMakeFiles/prismgui.dir
+/home/user/prism-ui/build-rel/CMakeFiles/prism_tests.dir
+/home/user/prism-ui/build-rel/CMakeFiles/prism_c_abi_test.dir
+/home/user/prism-ui/build-rel/CMakeFiles/immediate_demo.dir
+/home/user/prism-ui/build-rel/CMakeFiles/retained_demo.dir
+/home/user/prism-ui/build-rel/CMakeFiles/c_demo.dir
+/home/user/prism-ui/build-rel/CMakeFiles/test.dir
+/home/user/prism-ui/build-rel/CMakeFiles/edit_cache.dir
+/home/user/prism-ui/build-rel/CMakeFiles/rebuild_cache.dir
+/home/user/prism-ui/build-rel/CMakeFiles/list_install_components.dir
+/home/user/prism-ui/build-rel/CMakeFiles/install.dir
+/home/user/prism-ui/build-rel/CMakeFiles/install/local.dir
+/home/user/prism-ui/build-rel/CMakeFiles/install/strip.dir

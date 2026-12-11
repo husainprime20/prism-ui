@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"/home/user/prism-ui/build-rel/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

@@ -188,24 +188,48 @@ def run_headless(out_dir: str) -> None:
 
 
 def run_live() -> None:
-    """Interactive loop in a native window (Win32/X11); needs a display."""
+    """Interactive loop in a native window (Win32/X11); needs a display.
+
+    Performance model: the CPU rasterizer is render-bound (~tens of ms per
+    frame at window size), so the loop only renders when something actually
+    changed (input, resize, state) and idles at ~0% CPU otherwise.  Events
+    are edge-triggered per frame and must be pushed AFTER begin_frame so
+    widget submission sees the click/release edges.
+    """
+    import time
+
     win = prismgui.PlatformWindow(title="PRISM//PANEL", width=int(CANVAS_W),
                                   height=int(CANVAS_H), resizable=True, high_dpi=True)
     ui = prismgui.Context(theme="dark")
     state = default_state()
+    w = h = 0
+    dirty = True
     while not win.should_close():
-        ww, wh = win.size()
-        w, h = max(1, int(ww)), max(1, int(wh))
-        for ev in win.poll_events():
+        events = win.poll_events()
+        for ev in events:
             if ev.type == prismgui.PRISM_EVENT_WINDOW_CLOSE:
                 win.request_close()
-            ui.push_event(ev)
-        state["frame"] += 1
-        ui.begin_frame(float(w), float(h))
-        submit(ui, state)
-        ui.end_frame()
-        rgba = ui.render(w, h)
-        win.present(bytes(rgba), w, h)
+        ww, wh = win.size()
+        nw, nh = max(1, int(ww)), max(1, int(wh))
+        if (nw, nh) != (w, h):
+            w, h = nw, nh
+            dirty = True
+        if events:
+            dirty = True
+        if dirty:
+            state["frame"] += 1
+            ui.begin_frame(float(w), float(h))
+            for ev in events:
+                ui.push_event(ev)
+            submit(ui, state)
+            ui.end_frame()
+            rgba = ui.render(w, h)
+            win.present(bytes(rgba), w, h)
+            dirty = False
+        else:
+            # Nothing changed: keep the Win32/X11 message pump responsive
+            # without burning a core on redundant rendering.
+            time.sleep(0.01)
     print("window closed")
 
 
