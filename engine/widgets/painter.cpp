@@ -1,9 +1,11 @@
 // engine/widgets/painter.cpp
 #include "engine/widgets/painter.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace prism::ui {
 
@@ -244,6 +246,181 @@ void Painter::progress_bar(const Rect& rect, float fraction, const char* overlay
         text({rect.x + (rect.width - ts.x) * 0.5f,
               rect.y + (rect.height - ts.y) * 0.5f},
              overlay, nullptr, theme_.text);
+    }
+}
+
+void Painter::chevron(Vec2 center, float size, bool down, Color color) const {
+    const float s = size * 0.5f;
+    if (down) {
+        draw_.add_triangle_filled({center.x - s, center.y - s * 0.45f},
+                                  {center.x + s, center.y - s * 0.45f},
+                                  {center.x, center.y + s * 0.6f}, color);
+    } else {
+        draw_.add_triangle_filled({center.x - s, center.y + s * 0.45f},
+                                  {center.x + s, center.y + s * 0.45f},
+                                  {center.x, center.y - s * 0.6f}, color);
+    }
+}
+
+void Painter::ring_gauge(const Rect& rect, float fraction, const char* caption,
+                         const char* value_text) const {
+    const float f = clamp(fraction, 0.0f, 1.0f);
+    const Vec2 center{rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f};
+    const float radius = std::min(rect.width, rect.height) * 0.5f - 3.0f;
+    // Track + value arc (12 o'clock, clockwise).
+    draw_.add_circle(center, radius, theme_.slider_track, 48, 3.0f);
+    if (f > 0.002f) {
+        draw_.add_arc(center, radius, 0.0f, f * 6.2831853f, theme_.accent, 48, 3.0f);
+    }
+    if (caption && *caption) {
+        const Vec2 sz = font_.measure(caption);
+        draw_.add_text(font_, {center.x - sz.x * 0.5f, center.y - sz.y * 0.5f},
+                       theme_.text, caption);
+    }
+    if (value_text && *value_text) {
+        const Vec2 sz = font_.measure(value_text);
+        draw_.add_text(font_, {center.x - sz.x * 0.5f, rect.y + rect.height},
+                       theme_.text_dim, value_text);
+    }
+}
+
+void Painter::sparkline(const Rect& rect, const float* values, int count,
+                        float max_value, Color color, Color fill) const {
+    if (!values || count < 2 || rect.width < 2.0f || rect.height < 2.0f) {
+        return;
+    }
+    const float max_v = max_value > 0.0f ? max_value : 1.0f;
+    const float dx = rect.width / float(count - 1);
+    std::vector<Vec2> pts(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        const float t = clamp(values[i] / max_v, 0.0f, 1.0f);
+        pts[size_t(i)] = {rect.x + dx * float(i), rect.y + rect.height * (1.0f - t)};
+    }
+    // Soft fill under the line.
+    if (fill.a > 0.0f) {
+        std::vector<Vec2> poly(static_cast<size_t>(count) + 2);
+        std::copy(pts.begin(), pts.end(), poly.begin());
+        poly[size_t(count)] = {rect.x + rect.width, rect.y + rect.height};
+        poly[size_t(count) + 1] = {rect.x, rect.y + rect.height};
+        draw_.add_convex_poly(poly.data(), poly.size(), fill);
+    }
+    for (int i = 0; i + 1 < count; ++i) {
+        draw_.add_line(pts[size_t(i)], pts[size_t(i) + 1], color, 1.5f);
+    }
+}
+
+void Painter::metric_card(const Rect& rect, const char* label, const char* value,
+                          const char* unit, float hover_t) const {
+    const float hov = ease_smooth(hover_t);
+    const Color top = mix(theme_.panel_bg_top, theme_.button_top, hov * 0.6f);
+    draw_.add_rect_filled_gradient(rect, top, theme_.panel_bg, theme_.window_rounding);
+    draw_.add_rect(rect, mix(theme_.border, theme_.border_highlight, hov),
+                   theme_.window_rounding);
+    // Label: tracked small caps.
+    if (label && *label) {
+        draw_.add_text(font_, {rect.x + 12.0f, rect.y + 10.0f}, theme_.text_dim, label,
+                       nullptr, 1.1f);
+    }
+    if (value && *value) {
+        draw_.add_text(font_, {rect.x + 12.0f, rect.y + rect.height - 30.0f}, theme_.text,
+                       value);
+    }
+    if (unit && *unit) {
+        const float vx = rect.x + 12.0f + font_.measure(value).x + 6.0f;
+        draw_.add_text(font_, {vx, rect.y + rect.height - 26.0f}, theme_.text_dim, unit);
+    }
+}
+
+void Painter::scrollbar(const Rect& track, float thumb01, float thumb_size01,
+                        float hover_t) const {
+    const float hov = ease_smooth(hover_t);
+    draw_.add_rect_filled(track, theme_.frame_bg, track.width * 0.5f);
+    const float h = std::max(24.0f, track.height * clamp(thumb_size01, 0.05f, 1.0f));
+    const float travel = track.height - h;
+    const float y = track.y + travel * clamp(thumb01, 0.0f, 1.0f);
+    const Rect thumb{track.x, y, track.width, h};
+    draw_.add_rect_filled(thumb, mix(theme_.slider_grab, theme_.accent, hov * 0.5f),
+                          thumb.width * 0.5f);
+}
+
+void Painter::tab_button(const Rect& rect, const char* label, bool active, float hover_t,
+                         float active_t) const {
+    const float hov = ease_smooth(hover_t);
+    const float act = ease_smooth(active_t);
+    if (act > 0.002f || hov > 0.002f) {
+        draw_.add_rect_filled(rect, mix(Color{theme_.button.r, theme_.button.g,
+                                              theme_.button.b, 0.0f},
+                                        theme_.frame_bg_hovered, hov * 0.8f + act * 0.5f),
+                              theme_.frame_rounding);
+    }
+    const Vec2 sz = font_.measure(label);
+    const Vec2 pos{rect.x + (rect.width - sz.x) * 0.5f,
+                   rect.y + (rect.height - sz.y) * 0.5f};
+    const Color text = mix(theme_.text, theme_.text, act); // act keeps text full
+    draw_.add_text(font_, pos, active || hov > 0.5f ? theme_.text : theme_.text_dim,
+                   label);
+    (void)text;
+}
+
+void Painter::tab_indicator(const Rect& rect, float /*t*/) const {
+    draw_.add_rect_filled_gradient(rect, theme_.accent_top, theme_.accent,
+                                   rect.height * 0.5f);
+}
+
+void Painter::toast_card(const Rect& rect, int kind, const char* message,
+                         float alpha) const {
+    Color stripe = theme_.accent;
+    if (kind == 1) {
+        stripe = Color{0.30f, 0.78f, 0.42f, 1.0f};
+    } else if (kind == 2) {
+        stripe = Color{0.92f, 0.66f, 0.22f, 1.0f};
+    } else if (kind == 3) {
+        stripe = Color{0.88f, 0.32f, 0.35f, 1.0f};
+    }
+    stripe.a = alpha;
+    Color bg = theme_.panel_bg;
+    bg.a = alpha;
+    Color bd = theme_.border;
+    bd.a = alpha;
+    draw_.add_rect_filled_gradient(rect, bg, theme_.panel_bg_top, theme_.window_rounding);
+    draw_.add_rect(rect, bd, theme_.window_rounding);
+    const Rect strip{rect.x, rect.y + 6.0f, 3.0f, rect.height - 12.0f};
+    draw_.add_rect_filled(strip, stripe, 1.5f);
+    if (message) {
+        Color txt = theme_.text;
+        txt.a = alpha;
+        draw_.add_text(font_, {rect.x + 14.0f, rect.y + (rect.height - font_.line_height()) * 0.5f},
+                       txt, message);
+    }
+}
+
+void Painter::popup_frame(const Rect& rect, float open_t) const {
+    const float t = ease_out_back(clamp(open_t, 0.0f, 1.0f));
+    (void)t;
+    // Layered elevation: shadow + gradient body + double border.
+    const Rect shadow{rect.x + 2.0f, rect.y + 4.0f, rect.width, rect.height};
+    draw_.add_rect_filled(shadow, Color{theme_.shadow.r, theme_.shadow.g, theme_.shadow.b,
+                                        theme_.shadow.a * 0.5f},
+                          theme_.window_rounding);
+    draw_.add_rect_filled_gradient(rect, theme_.panel_bg_top, theme_.panel_bg,
+                                   theme_.window_rounding);
+    draw_.add_rect(rect, theme_.border, theme_.window_rounding);
+    draw_.add_rect(rect.expand(-1.0f), Color{theme_.border_highlight.r,
+                                             theme_.border_highlight.g,
+                                             theme_.border_highlight.b, 0.4f},
+                   theme_.window_rounding);
+}
+
+void Painter::radio_dot(const Rect& box, bool active, float t) const {
+    const float a = ease_smooth(t < 0.0f ? (active ? 1.0f : 0.0f) : t);
+    const Vec2 c{box.x + box.width * 0.5f, box.y + box.height * 0.5f};
+    const float r = box.width * 0.5f;
+    draw_.add_circle_filled(c, r, mix(theme_.frame_bg, theme_.accent, a * 0.25f), 24);
+    draw_.add_circle(c, r - 0.5f, mix(theme_.input_border, theme_.accent, a), 24, 1.2f);
+    if (a > 0.01f) {
+        draw_.add_circle_filled(c, r * 0.45f * (0.6f + 0.4f * a),
+                                Color{theme_.accent.r, theme_.accent.g, theme_.accent.b, a},
+                                20);
     }
 }
 

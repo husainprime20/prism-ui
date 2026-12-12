@@ -322,6 +322,205 @@ void prism_spacing(prism_context* ctx) {
     }
 }
 
+// ------------------------------------------------------------ v3: C ABI ----
+
+prism_status prism_scroll_begin(prism_context* ctx, const char* str_id, float height) {
+    if (!ctx || !ctx->impl) {
+        return PRISM_ERR_INVALID_ARGUMENT;
+    }
+    return ctx->impl->begin_scroll(str_id, height) ? PRISM_OK : PRISM_ERR_INVALID_ARGUMENT;
+}
+
+void prism_scroll_end(prism_context* ctx) {
+    if (ctx) {
+        ctx->impl->end_scroll();
+    }
+}
+
+int32_t prism_collapsing(prism_context* ctx, const char* label, int32_t* open) {
+    if (!ctx || !open) {
+        return 0;
+    }
+    bool value = *open != 0;
+    const bool visible = ctx->impl->collapsing(label, &value);
+    *open = value ? 1 : 0;
+    return visible ? 1 : 0;
+}
+
+prism_status prism_tabs_begin(prism_context* ctx, const char* str_id) {
+    if (!ctx) {
+        return PRISM_ERR_INVALID_ARGUMENT;
+    }
+    return ctx->impl->begin_tabs(str_id) ? PRISM_OK : PRISM_ERR_INVALID_ARGUMENT;
+}
+
+int32_t prism_tab(prism_context* ctx, const char* label, int32_t* selected) {
+    if (!ctx || !selected) {
+        return 0;
+    }
+    bool value = *selected != 0;
+    const bool clicked = ctx->impl->tab(label, &value);
+    *selected = value ? 1 : 0;
+    return clicked ? 1 : 0;
+}
+
+void prism_tabs_end(prism_context* ctx) {
+    if (ctx) {
+        ctx->impl->end_tabs();
+    }
+}
+
+int32_t prism_radio(prism_context* ctx, const char* label, int32_t* active) {
+    if (!ctx || !active) {
+        return 0;
+    }
+    bool value = *active != 0;
+    const bool clicked = ctx->impl->radio(label, &value);
+    *active = value ? 1 : 0;
+    return clicked ? 1 : 0;
+}
+
+int32_t prism_combo(prism_context* ctx, const char* label, const char* const* items,
+                    int32_t count, int32_t* current) {
+    if (!ctx || !items || !current) {
+        return 0;
+    }
+    int value = *current;
+    const bool changed = ctx->impl->combo(label, items, count, &value);
+    *current = value;
+    return changed ? 1 : 0;
+}
+
+void prism_tooltip(prism_context* ctx, const char* text) {
+    if (ctx) {
+        ctx->impl->tooltip(text);
+    }
+}
+
+void prism_set_item_tooltip(prism_context* ctx, const char* text) {
+    if (ctx) {
+        ctx->impl->set_item_tooltip(text);
+    }
+}
+
+void prism_toast(prism_context* ctx, int32_t kind, const char* message) {
+    if (ctx) {
+        ctx->impl->toast(kind, message);
+    }
+}
+
+int32_t prism_modal_begin(prism_context* ctx, const char* title) {
+    return ctx && ctx->impl->begin_modal(title) ? 1 : 0;
+}
+
+void prism_modal_end(prism_context* ctx) {
+    if (ctx) {
+        ctx->impl->end_modal();
+    }
+}
+
+void prism_sparkline(prism_context* ctx, const float* values, int32_t count, float width,
+                     float height) {
+    if (ctx && values) {
+        ctx->impl->sparkline(values, count, width, height);
+    }
+}
+
+void prism_ring_gauge(prism_context* ctx, float fraction, float size, const char* caption,
+                      const char* value_text) {
+    if (ctx) {
+        ctx->impl->ring_gauge(fraction, size, caption, value_text);
+    }
+}
+
+void prism_metric(prism_context* ctx, const char* label, const char* value,
+                  const char* unit, float width) {
+    if (ctx) {
+        ctx->impl->metric(label, value, unit, width);
+    }
+}
+
+void prism_heading(prism_context* ctx, const char* text) {
+    if (ctx) {
+        ctx->impl->heading(text);
+    }
+}
+
+void prism_micro(prism_context* ctx, const char* text) {
+    if (ctx) {
+        ctx->impl->micro(text);
+    }
+}
+
+void prism_text_wrapped(prism_context* ctx, const char* text, float wrap_width) {
+    if (ctx) {
+        ctx->impl->text_wrapped(text, wrap_width);
+    }
+}
+
+void prism_set_cursor(prism_context* ctx, float x, float y) {
+    if (ctx) {
+        ctx->impl->set_cursor({x, y});
+    }
+}
+
+void prism_get_cursor(const prism_context* ctx, float* out_x, float* out_y) {
+    const prism::Vec2 c = ctx ? ctx->impl->get_cursor() : prism::Vec2{};
+    if (out_x) {
+        *out_x = c.x;
+    }
+    if (out_y) {
+        *out_y = c.y;
+    }
+}
+
+void prism_dummy(prism_context* ctx, float width, float height) {
+    if (ctx) {
+        ctx->impl->dummy({width, height});
+    }
+}
+
+void prism_canvas_rect_filled(prism_context* ctx, prism_rect rect, prism_color color,
+                              float rounding) {
+    if (ctx) {
+        ctx->impl->canvas_rect_filled(prism::Rect{rect.x, rect.y, rect.width, rect.height},
+                                      prism::Color{color.r, color.g, color.b, color.a}, rounding);
+    }
+}
+
+void prism_canvas_rect(prism_context* ctx, prism_rect rect, prism_color color,
+                       float rounding, float thickness) {
+    if (ctx) {
+        ctx->impl->canvas_rect(prism::Rect{rect.x, rect.y, rect.width, rect.height},
+                               prism::Color{color.r, color.g, color.b, color.a}, rounding,
+                               thickness);
+    }
+}
+
+void prism_canvas_line(prism_context* ctx, float x0, float y0, float x1, float y1,
+                       prism_color color, float thickness) {
+    if (ctx) {
+        ctx->impl->canvas_line({x0, y0}, {x1, y1},
+                               prism::Color{color.r, color.g, color.b, color.a}, thickness);
+    }
+}
+
+void prism_canvas_text(prism_context* ctx, float x, float y, const char* text,
+                       prism_color color) {
+    if (ctx) {
+        ctx->impl->canvas_text({x, y}, text,
+                               prism::Color{color.r, color.g, color.b, color.a});
+    }
+}
+
+void prism_canvas_circle_filled(prism_context* ctx, float x, float y, float radius,
+                                prism_color color) {
+    if (ctx) {
+        ctx->impl->canvas_circle_filled({x, y}, radius,
+                                        prism::Color{color.r, color.g, color.b, color.a});
+    }
+}
+
 prism_rect prism_get_item_rect(const prism_context* ctx) {
     if (!ctx) {
         return prism_rect{0, 0, 0, 0};

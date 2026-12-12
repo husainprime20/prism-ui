@@ -47,6 +47,23 @@ public:
     void progress_bar(const Rect& rect, float fraction, const char* overlay) const;
     void separator(const Rect& rect) const;
 
+    // --- v3 widgets (data viz, structure, overlays) ---
+    void chevron(Vec2 center, float size, bool down, Color color) const;
+    void ring_gauge(const Rect& rect, float fraction, const char* caption,
+                    const char* value_text) const;
+    void sparkline(const Rect& rect, const float* values, int count, float max_value,
+                   Color color, Color fill) const;
+    void metric_card(const Rect& rect, const char* label, const char* value,
+                     const char* unit, float hover_t) const;
+    void scrollbar(const Rect& track, float thumb01, float thumb_size01,
+                   float hover_t) const;
+    void tab_button(const Rect& rect, const char* label, bool active, float hover_t,
+                    float active_t) const;
+    void tab_indicator(const Rect& rect, float t) const;
+    void toast_card(const Rect& rect, int kind, const char* message, float alpha) const;
+    void popup_frame(const Rect& rect, float open_t) const;
+    void radio_dot(const Rect& box, bool active, float t) const;
+
     // Splits "Label##hidden" into visible text (before "##").
     static void split_label(const char* label, const char** text_begin,
                             const char** text_end);

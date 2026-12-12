@@ -367,3 +367,124 @@ TEST(immediate_widgets_outside_panel) {
     CHECK(ok);
     CHECK(!h.ctx.draw_list().vertices.empty());
 }
+
+// ---------------------------------------------------------------- v3 -----
+
+TEST(v3_widgets_render) {
+    Harness h;
+    bool ran = false;
+    h.frame([&](im::Context& ctx) {
+        ctx.heading("Title");
+        ctx.micro("KICKER");
+        ctx.text_wrapped("A wrapped paragraph that flows across lines.");
+        bool open = true;
+        if (ctx.collapsing("Section", &open)) {
+            ctx.text("inside");
+        }
+        ctx.begin_tabs("tabs");
+        bool a = true, b = false;
+        ctx.tab("One", &a);
+        ctx.tab("Two", &b);
+        ctx.end_tabs();
+        ctx.begin_scroll("scroll", 120.0f);
+        for (int i = 0; i < 20; ++i) {
+            ctx.button(("Row " + std::to_string(i)).c_str());
+        }
+        ctx.end_scroll();
+        bool r1 = true, r2 = false;
+        ctx.radio("R1", &r1);
+        ctx.radio("R2", &r2);
+        const char* items[3] = {"x", "y", "z"};
+        int cur = 1;
+        ctx.combo("Combo", items, 3, &cur);
+        float values[8] = {0.1f, 0.4f, 0.2f, 0.8f, 0.6f, 0.9f, 0.5f, 0.7f};
+        ctx.sparkline(values, 8, 200.0f, 28.0f);
+        ctx.ring_gauge(0.62f, 64.0f, "S", "62");
+        ctx.metric("FPS", "120", "avg");
+        ctx.toast(1, "done");
+        ran = true;
+    });
+    CHECK(ran);
+    CHECK(!h.ctx.draw_list().vertices.empty());
+    CHECK(!h.ctx.draw_list().commands.empty());
+}
+
+TEST(v3_collapsing_toggles_open) {
+    Harness h;
+    bool open = false;
+    // The collapsing header sits at the top-left of the root panel.
+    h.frame([&](im::Context& ctx) { ctx.collapsing("My Section", &open); },
+            {mouse_move(80.0f, 14.0f),
+             mouse_button(80.0f, 14.0f, PRISM_MOUSE_BUTTON_LEFT, true)});
+    h.frame([&](im::Context& ctx) { ctx.collapsing("My Section", &open); },
+            {mouse_button(80.0f, 14.0f, PRISM_MOUSE_BUTTON_LEFT, false)});
+    CHECK(open);
+}
+
+TEST(v3_tab_click_selects) {
+    Harness h;
+    bool first = true, second = false;
+    auto builder = [&](im::Context& ctx) {
+        ctx.begin_tabs("t");
+        ctx.tab("First", &first);
+        ctx.tab("Second", &second);
+        ctx.end_tabs();
+    };
+    // Frame 1: measure the second tab position from the draw list is brittle;
+    // instead click roughly where the second tab lands (first tab ~76 wide).
+    h.frame(builder);
+    h.frame(builder,
+            {mouse_move(120.0f, 14.0f),
+             mouse_button(120.0f, 14.0f, PRISM_MOUSE_BUTTON_LEFT, true)});
+    h.frame(builder, {mouse_button(120.0f, 14.0f, PRISM_MOUSE_BUTTON_LEFT, false)});
+    h.frame(builder); // exclusivity heals across the bar one frame later
+    CHECK(second);
+    CHECK(!first);
+}
+
+TEST(v3_combo_opens_and_selects) {
+    Harness h;
+    const char* items[3] = {"alpha", "beta", "gamma"};
+    int current = 0;
+    bool changed = false;
+    auto builder = [&](im::Context& ctx) {
+        changed = ctx.combo("Mode", items, 3, &current) || changed;
+    };
+    h.frame(builder);
+    // The combo box is on the right half of the row (label_w = 42% of content).
+    // Click it, then click the second popup row on the next frame.
+    h.frame(builder,
+            {mouse_move(420.0f, 14.0f),
+             mouse_button(420.0f, 14.0f, PRISM_MOUSE_BUTTON_LEFT, true)});
+    h.frame(builder, {mouse_button(420.0f, 14.0f, PRISM_MOUSE_BUTTON_LEFT, false)});
+    h.frame(builder,
+            {mouse_move(420.0f, 74.0f),
+             mouse_button(420.0f, 74.0f, PRISM_MOUSE_BUTTON_LEFT, true)});
+    h.frame(builder, {mouse_button(420.0f, 74.0f, PRISM_MOUSE_BUTTON_LEFT, false)});
+    CHECK(changed);
+    CHECK(current == 1);
+}
+
+TEST(v3_toast_modal_and_tooltip) {
+    Harness h;
+    bool modal_open = false;
+    h.frame([&](im::Context& ctx) {
+        ctx.toast(2, "careful");
+        ctx.button("Hover target");
+        ctx.set_item_tooltip("info");
+        modal_open = ctx.begin_modal("Confirm");
+        if (modal_open) {
+            ctx.text("body");
+            ctx.end_modal();
+        }
+    });
+    CHECK(modal_open);
+    // Toast/tooltip state persists; a second frame renders without crashing.
+    h.frame([&](im::Context& ctx) {
+        modal_open = ctx.begin_modal("Confirm");
+        if (modal_open) {
+            ctx.end_modal();
+        }
+    });
+    CHECK(modal_open);
+}

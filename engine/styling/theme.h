@@ -4,6 +4,7 @@
 // the widget layer.  Built-in themes: "dark" (default) and "light".
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 
 #include "engine/core/types.h"
@@ -73,5 +74,33 @@ struct Theme {
 const Theme& theme_dark();
 const Theme& theme_light();
 const Theme& theme_by_name(const char* name); // falls back to dark
+
+// ---------------------------------------------------------------- easing ---
+// Curves for the animation system.  All take t in [0,1] and return [0,1]
+// (ease_out_back briefly overshoots by design).
+inline float ease_linear(float t) {
+    return t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+}
+inline float ease_out_cubic(float t) {
+    t = ease_linear(t);
+    const float u = 1.0f - t;
+    return 1.0f - u * u * u;
+}
+inline float ease_in_out_cubic(float t) {
+    t = ease_linear(t);
+    return t < 0.5f ? 4.0f * t * t * t : 1.0f - std::pow(-2.0f * t + 2.0f, 3.0f) / 2.0f;
+}
+inline float ease_out_expo(float t) {
+    t = ease_linear(t);
+    return t >= 1.0f ? 1.0f : 1.0f - std::pow(2.0f, -10.0f * t);
+}
+// Subtle overshoot — for pop-ins and scale accents.
+inline float ease_out_back(float t) {
+    t = ease_linear(t);
+    const float c1 = 1.70158f;
+    const float c3 = c1 + 1.0f;
+    const float u = t - 1.0f;
+    return 1.0f + c3 * u * u * u + c1 * u * u;
+}
 
 } // namespace prism

@@ -368,7 +368,8 @@ bool pick_device(VkInstance instance, VkSurfaceKHR surface, VkPhysicalDevice* ou
 // ------------------------------------------------------------ rendering ----
 bool VkDeviceImpl::ensure_buffers(Frame& f, size_t vbytes, size_t ibytes) {
     auto make_buffer = [&](size_t bytes, VkBuffer* buf, VkDeviceMemory* mem, void** map) {
-        VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        VkBufferCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         info.size = bytes;
         info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -384,7 +385,8 @@ bool VkDeviceImpl::ensure_buffers(Frame& f, size_t vbytes, size_t ibytes) {
                               &index)) {
             return false;
         }
-        VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        VkMemoryAllocateInfo alloc{};
+        alloc.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
         alloc.allocationSize = req.size;
         alloc.memoryTypeIndex = index;
         if (vkAllocateMemory_(device, &alloc, nullptr, mem) != VK_SUCCESS) {
@@ -448,7 +450,9 @@ bool VkDeviceImpl::ensure_atlas(const AtlasTexture& atlas) {
         atlas_image = VK_NULL_HANDLE;
     }
 
-    VkImageCreateInfo img{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    VkImageCreateInfo img{};
+
+    img.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     img.imageType = VK_IMAGE_TYPE_2D;
     img.format = VK_FORMAT_R8G8B8A8_UNORM;
     img.extent = {uint32_t(atlas.width), uint32_t(atlas.height), 1};
@@ -468,7 +472,8 @@ bool VkDeviceImpl::ensure_atlas(const AtlasTexture& atlas) {
                           &index)) {
         return false;
     }
-    VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    VkMemoryAllocateInfo alloc{};
+    alloc.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     alloc.allocationSize = req.size;
     alloc.memoryTypeIndex = index;
     if (vkAllocateMemory_(device, &alloc, nullptr, &atlas_mem) != VK_SUCCESS ||
@@ -481,7 +486,8 @@ bool VkDeviceImpl::ensure_atlas(const AtlasTexture& atlas) {
     VkDeviceMemory staging_mem = VK_NULL_HANDLE;
     const VkDeviceSize bytes =
         VkDeviceSize(atlas.width) * VkDeviceSize(atlas.height) * 4;
-    VkBufferCreateInfo binfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    VkBufferCreateInfo binfo{};
+    binfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     binfo.size = bytes;
     binfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     binfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -510,16 +516,20 @@ bool VkDeviceImpl::ensure_atlas(const AtlasTexture& atlas) {
 
     // One-shot command buffer for the copy.
     VkCommandBuffer cmd = VK_NULL_HANDLE;
-    VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    VkCommandBufferAllocateInfo cai{};
+    cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     cai.commandPool = cmd_pool;
     cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     cai.commandBufferCount = 1;
     vkAllocateCommandBuffers_(device, &cai, &cmd);
-    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    VkCommandBufferBeginInfo begin{};
+    begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer_(cmd, &begin);
 
-    VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    VkImageMemoryBarrier barrier{};
+
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
     barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -547,7 +557,9 @@ bool VkDeviceImpl::ensure_atlas(const AtlasTexture& atlas) {
                           1, &barrier);
     vkEndCommandBuffer_(cmd);
 
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    VkSubmitInfo submit{};
+
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submit.commandBufferCount = 1;
     submit.pCommandBuffers = &cmd;
     vkQueueSubmit_(queue, 1, &submit, VK_NULL_HANDLE);
@@ -556,7 +568,9 @@ bool VkDeviceImpl::ensure_atlas(const AtlasTexture& atlas) {
     vkDestroyBuffer_(device, staging, nullptr);
     vkFreeMemory_(device, staging_mem, nullptr);
 
-    VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    VkImageViewCreateInfo vci{};
+
+    vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     vci.image = atlas_image;
     vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vci.format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -568,7 +582,8 @@ bool VkDeviceImpl::ensure_atlas(const AtlasTexture& atlas) {
     dii.sampler = sampler;
     dii.imageView = atlas_view;
     dii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     write.dstSet = dset;
     write.dstBinding = 0;
     write.descriptorCount = 1;
@@ -621,7 +636,8 @@ bool VkDeviceImpl::render(const r::DrawList& list, const AtlasTexture& atlas, fl
     std::memcpy(f.ibo_map, list.indices.data(), ibytes);
 
     vkResetCommandBuffer_(f.cmd, 0);
-    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    VkCommandBufferBeginInfo begin{};
+    begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     vkBeginCommandBuffer_(f.cmd, &begin);
 
     VkClearValue clear_value{};
@@ -629,7 +645,8 @@ bool VkDeviceImpl::render(const r::DrawList& list, const AtlasTexture& atlas, fl
     clear_value.color.float32[1] = clear.g;
     clear_value.color.float32[2] = clear.b;
     clear_value.color.float32[3] = 1.0f;
-    VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    VkRenderPassBeginInfo rp{};
+    rp.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
     rp.renderPass = render_pass;
     rp.framebuffer = framebuffers[image_index];
     rp.renderArea.extent = extent;
@@ -671,7 +688,8 @@ bool VkDeviceImpl::render(const r::DrawList& list, const AtlasTexture& atlas, fl
     vkEndCommandBuffer_(f.cmd);
 
     VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    VkSubmitInfo submit{};
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submit.waitSemaphoreCount = 1;
     submit.pWaitSemaphores = &f.image_available;
     submit.pWaitDstStageMask = &wait_stage;
@@ -687,7 +705,8 @@ bool VkDeviceImpl::render(const r::DrawList& list, const AtlasTexture& atlas, fl
 
 bool VkDeviceImpl::present() {
     Frame& f = frames[frame_index];
-    VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+    VkPresentInfoKHR info{};
+    info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
     info.waitSemaphoreCount = 1;
     info.pWaitSemaphores = &f.render_finished;
     info.swapchainCount = 1;
@@ -756,7 +775,8 @@ bool VkDeviceImpl::create_swapchain_resources() {
     if (caps.maxImageCount > 0 && image_count > caps.maxImageCount) {
         image_count = caps.maxImageCount;
     }
-    VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+    VkSwapchainCreateInfoKHR info{};
+    info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
     info.surface = surface;
     info.minImageCount = image_count;
     info.imageFormat = format;
@@ -779,7 +799,8 @@ bool VkDeviceImpl::create_swapchain_resources() {
     image_views.resize(count);
     framebuffers.resize(count);
     for (uint32_t i = 0; i < count; ++i) {
-        VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        VkImageViewCreateInfo vci{};
+        vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vci.image = images[i];
         vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
         vci.format = format;
@@ -787,7 +808,8 @@ bool VkDeviceImpl::create_swapchain_resources() {
         if (vkCreateImageView_(device, &vci, nullptr, &image_views[i]) != VK_SUCCESS) {
             return false;
         }
-        VkFramebufferCreateInfo fbi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+        VkFramebufferCreateInfo fbi{};
+        fbi.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
         fbi.renderPass = render_pass;
         fbi.attachmentCount = 1;
         fbi.pAttachments = &image_views[i];
@@ -881,10 +903,12 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
                                 VK_KHR_XLIB_SURFACE_EXTENSION_NAME,
 #endif
                                 nullptr};
-    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    VkApplicationInfo app{};
+    app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     app.pApplicationName = "prismgui";
     app.apiVersion = VK_API_VERSION_1_1;
-    VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    VkInstanceCreateInfo ici{};
+    ici.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     ici.pApplicationInfo = &app;
     ici.enabledExtensionCount = 2;
     ici.ppEnabledExtensionNames = inst_exts;
@@ -897,7 +921,9 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
     }
 
 #if defined(_WIN32)
-    VkWin32SurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
+    (void)native_display;
+    VkWin32SurfaceCreateInfoKHR sci{};
+    sci.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
     sci.hinstance = GetModuleHandleW(nullptr);
     sci.hwnd = static_cast<HWND>(native_window);
     if (vkCreateWin32SurfaceKHR_(dev->instance, &sci, nullptr, &dev->surface) !=
@@ -905,7 +931,8 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
         return nullptr;
     }
 #else
-    VkXlibSurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR};
+    VkXlibSurfaceCreateInfoKHR sci{};
+    sci.sType = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR;
     sci.dpy = static_cast<Display*>(native_display);
     sci.window = reinterpret_cast<::Window>(native_window);
     if (vkCreateXlibSurfaceKHR_(dev->instance, &sci, nullptr, &dev->surface) !=
@@ -918,12 +945,14 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
         return nullptr;
     }
     const float priority = 1.0f;
-    VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+    VkDeviceQueueCreateInfo qci{};
+    qci.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
     qci.queueFamilyIndex = dev->queue_family;
     qci.queueCount = 1;
     qci.pQueuePriorities = &priority;
     const char* dev_exts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
-    VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+    VkDeviceCreateInfo dci{};
+    dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
     dci.enabledExtensionCount = 1;
@@ -948,7 +977,8 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.colorAttachmentCount = 1;
     subpass.pColorAttachments = &color_ref;
-    VkRenderPassCreateInfo rpci{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+    VkRenderPassCreateInfo rpci{};
+    rpci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
     rpci.attachmentCount = 1;
     rpci.pAttachments = &color;
     rpci.subpassCount = 1;
@@ -959,7 +989,8 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
 
     // Pipeline.
     VkShaderModule vs = VK_NULL_HANDLE, fs = VK_NULL_HANDLE;
-    VkShaderModuleCreateInfo smci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    VkShaderModuleCreateInfo smci{};
+    smci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
     smci.codeSize = PRISM_VERT_SPV_H_SIZE;
     smci.pCode = reinterpret_cast<const uint32_t*>(PRISM_VERT_SPV_H);
     if (vkCreateShaderModule_(dev->device, &smci, nullptr, &vs) != VK_SUCCESS) {
@@ -986,31 +1017,31 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
         {1, 0, VK_FORMAT_R32G32_SFLOAT, uint32_t(sizeof(float) * 2)},
         {2, 0, VK_FORMAT_R8G8B8A8_UNORM, uint32_t(sizeof(float) * 4)},
     };
-    VkPipelineVertexInputStateCreateInfo vin{
-        VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineVertexInputStateCreateInfo vin{};
+    vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vin.vertexBindingDescriptionCount = 1;
     vin.pVertexBindingDescriptions = &binding;
     vin.vertexAttributeDescriptionCount = 3;
     vin.pVertexAttributeDescriptions = attrs;
 
-    VkPipelineInputAssemblyStateCreateInfo ia{
-        VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo ia{};
+    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
     ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 
-    VkPipelineViewportStateCreateInfo vp{
-        VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    VkPipelineViewportStateCreateInfo vp{};
+    vp.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
     vp.viewportCount = 1;
     vp.scissorCount = 1;
 
-    VkPipelineRasterizationStateCreateInfo rs{
-        VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    VkPipelineRasterizationStateCreateInfo rs{};
+    rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
     rs.polygonMode = VK_POLYGON_MODE_FILL;
     rs.cullMode = VK_CULL_MODE_NONE;
     rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     rs.lineWidth = 1.0f;
 
-    VkPipelineMultisampleStateCreateInfo ms{
-        VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    VkPipelineMultisampleStateCreateInfo ms{};
+    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
     ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 
     VkPipelineColorBlendAttachmentState blend_att{};
@@ -1022,19 +1053,20 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
     blend_att.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
     blend_att.alphaBlendOp = VK_BLEND_OP_ADD;
     blend_att.colorWriteMask = 0xF;
-    VkPipelineColorBlendStateCreateInfo blend{
-        VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    VkPipelineColorBlendStateCreateInfo blend{};
+    blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     blend.attachmentCount = 1;
     blend.pAttachments = &blend_att;
 
     VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-    VkPipelineDynamicStateCreateInfo dyns{
-        VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    VkPipelineDynamicStateCreateInfo dyns{};
+    dyns.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
     dyns.dynamicStateCount = 2;
     dyns.pDynamicStates = dyn;
 
     VkPushConstantRange push_range{VK_SHADER_STAGE_VERTEX_BIT, 0, 16};
-    VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    VkPipelineLayoutCreateInfo plci{};
+    plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     plci.pushConstantRangeCount = 1;
     plci.pPushConstantRanges = &push_range;
 
@@ -1043,7 +1075,8 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
     binding0.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     binding0.descriptorCount = 1;
     binding0.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    VkDescriptorSetLayoutCreateInfo dslci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    VkDescriptorSetLayoutCreateInfo dslci{};
+    dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     dslci.bindingCount = 1;
     dslci.pBindings = &binding0;
     if (vkCreateDescriptorSetLayout_(dev->device, &dslci, nullptr, &dev->dsl) !=
@@ -1057,7 +1090,9 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
         return nullptr;
     }
 
-    VkGraphicsPipelineCreateInfo gpci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    VkGraphicsPipelineCreateInfo gpci{};
+
+    gpci.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
     gpci.stageCount = 2;
     gpci.pStages = stages;
     gpci.pVertexInputState = &vin;
@@ -1079,14 +1114,16 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
 
     // Descriptor pool + set for the font atlas.
     VkDescriptorPoolSize pool_size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2};
-    VkDescriptorPoolCreateInfo dpci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    VkDescriptorPoolCreateInfo dpci{};
+    dpci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     dpci.maxSets = 2;
     dpci.poolSizeCount = 1;
     dpci.pPoolSizes = &pool_size;
     if (vkCreateDescriptorPool_(dev->device, &dpci, nullptr, &dev->dpool) != VK_SUCCESS) {
         return nullptr;
     }
-    VkDescriptorSetAllocateInfo dsai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    VkDescriptorSetAllocateInfo dsai{};
+    dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     dsai.descriptorPool = dev->dpool;
     dsai.descriptorSetCount = 1;
     dsai.pSetLayouts = &dev->dsl;
@@ -1095,7 +1132,8 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
     }
     // Placeholder 1x1 white texture so the set is always valid.
     // (Uploaded lazily by ensure_atlas on first render.)
-    VkSamplerCreateInfo sci2{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    VkSamplerCreateInfo sci2{};
+    sci2.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     sci2.magFilter = VK_FILTER_LINEAR;
     sci2.minFilter = VK_FILTER_LINEAR;
     sci2.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -1106,22 +1144,26 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
     }
 
     // Command pool + per-frame resources.
-    VkCommandPoolCreateInfo cpci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    VkCommandPoolCreateInfo cpci{};
+    cpci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     cpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     cpci.queueFamilyIndex = dev->queue_family;
     if (vkCreateCommandPool_(dev->device, &cpci, nullptr, &dev->cmd_pool) != VK_SUCCESS) {
         return nullptr;
     }
     for (Frame& f : dev->frames) {
-        VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        VkCommandBufferAllocateInfo cai{};
+        cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
         cai.commandPool = dev->cmd_pool;
         cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
         cai.commandBufferCount = 1;
         vkAllocateCommandBuffers_(dev->device, &cai, &f.cmd);
-        VkSemaphoreCreateInfo sci3{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        VkSemaphoreCreateInfo sci3{};
+        sci3.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
         vkCreateSemaphore_(dev->device, &sci3, nullptr, &f.image_available);
         vkCreateSemaphore_(dev->device, &sci3, nullptr, &f.render_finished);
-        VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        VkFenceCreateInfo fci{};
+        fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
         fci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
         vkCreateFence_(dev->device, &fci, nullptr, &f.in_flight);
     }

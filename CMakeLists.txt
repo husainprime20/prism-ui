@@ -76,7 +76,10 @@ set(PRISM_ENGINE_SOURCES
 if(WIN32)
     list(APPEND PRISM_ENGINE_SOURCES engine/platform/window_win32.cpp)
     # Win32 windowing + DIB presentation.
-    set(PRISM_PLATFORM_LIBS user32 gdi32)
+    # user32/gdi32: windowing + DIB presentation; opengl32: legacy WGL
+    # entry points (wglCreateContext/MakeCurrent/GetProcAddress) for the
+    # OpenGL backend — all ship with the Windows SDK.
+    set(PRISM_PLATFORM_LIBS user32 gdi32 opengl32)
 elseif(UNIX)
     list(APPEND PRISM_ENGINE_SOURCES engine/platform/window_x11.cpp)
     set(PRISM_PLATFORM_LIBS "")
