@@ -77,6 +77,39 @@ public:
     void same_line(float spacing = -1.0f);
     void spacing();
 
+    // --- v3: structure ---
+    // Scrollable region.  Widgets submitted between begin/end scroll inside
+    // `height` pixels with smooth animated scrolling + scrollbar.
+    bool begin_scroll(const char* str_id, float height);
+    void end_scroll();
+    // Collapsing section.  Returns true when the content is visible; pass a
+    // persistent `open` flag to keep state across frames.
+    bool collapsing(const char* label, bool* open);
+    bool begin_tabs(const char* str_id);
+    bool tab(const char* label, bool* selected);
+    void end_tabs();
+    bool radio(const char* label, bool* active);
+    bool combo(const char* label, const char* const* items, int count, int* current);
+
+    // --- v3: feedback & overlays ---
+    void tooltip(const char* text);            // explicit tooltip at the cursor
+    void set_item_tooltip(const char* text);   // tooltip for the previous item
+    void toast(int kind, const char* message); // 0 info, 1 ok, 2 warn, 3 error
+    bool begin_modal(const char* title);       // centered overlay dialog
+    void end_modal();
+
+    // --- v3: data visualization ---
+    void sparkline(const float* values, int count, float width = 0.0f,
+                   float height = 28.0f);
+    void ring_gauge(float fraction, float size = 64.0f, const char* caption = nullptr,
+                    const char* value_text = nullptr);
+    void metric(const char* label, const char* value, const char* unit);
+
+    // --- v3: typography ---
+    void heading(const char* text);
+    void micro(const char* text); // tracked small caps
+    void text_wrapped(const char* text, float wrap_width = 0.0f);
+
     // --- item queries (valid after a widget call) ---
     Rect last_item_rect() const { return last_item_rect_; }
     bool last_item_hovered() const { return last_item_hovered_; }
@@ -121,6 +154,7 @@ private:
     std::unordered_map<uint32_t, float> anim_;
     double last_time_ = -1.0;
     float dt_ = 1.0f / 60.0f;
+    double ui_time_ = 0.0; // monotonic UI clock (sums dt_)
 
     float content_width() const;
     Rect row_rect(float height) const;          // full content width at cursor
@@ -156,6 +190,60 @@ private:
     Vec2 next_size_{};
 
     std::unordered_map<uint32_t, TextEditState> text_states_;
+
+    // --- v3 state ---
+    struct ScrollState {
+        float offset = 0.0f;
+        float target = 0.0f;
+        float view_h = 0.0f;
+        float content_h = 0.0f;
+        bool hovering = false;
+    };
+    struct ScrollFrame {
+        uint32_t id = 0;
+        Vec2 saved_cursor{};
+        Rect view{};
+    };
+    struct TabState {
+        float indicator_x = 0.0f;
+        float indicator_w = 0.0f;
+        int selected_index = -1; // exclusivity enforcement across the bar
+    };
+    struct ComboState {
+        bool open = false;
+    };
+    struct ToastItem {
+        int kind = 0;
+        std::string message;
+        double start = 0.0;
+    };
+    struct TabFrame {
+        uint32_t id = 0;
+        float start_x = 0.0f;
+        float start_y = 0.0f;
+        float target_x = 0.0f;
+        float target_w = 0.0f;
+        float row_w = 0.0f;
+        int next_index = 0;
+    };
+    std::unordered_map<uint32_t, ScrollState> scrolls_;
+    std::vector<ScrollFrame> scroll_stack_;
+    std::unordered_map<uint32_t, TabState> tabs_;
+    std::vector<TabFrame> tab_stack_;
+    std::unordered_map<uint32_t, ComboState> combos_;
+    std::unordered_map<uint32_t, float> modal_heights_;
+    std::vector<ToastItem> toasts_;
+    uint32_t modal_id_ = 0;
+    // Tooltips: hover tracking for the previous item.
+    uint32_t tooltip_item_id_ = 0;
+    double tooltip_hover_start_ = -1.0;
+    std::string tooltip_text_;
+    Vec2 tooltip_pos_{};
+    // Overlay channel: toasts / tooltips / popups draw on top of everything.
+    r::DrawList overlay_;
+    void draw_toasts();
+    void draw_tooltip();
+    uint32_t overlay_id_ = 1; // id space for overlay-only widgets
 };
 
 } // namespace prism::im

@@ -54,12 +54,24 @@ public:
     void add_line(Vec2 a, Vec2 b, Color color, float thickness = 1.0f);
     void add_convex_poly(const Vec2* points, size_t count, Color color);
     void add_circle_filled(Vec2 center, float radius, Color color, int segments = 24);
+    // Stroked circle (ring).
+    void add_circle(Vec2 center, float radius, Color color, int segments = 32,
+                    float thickness = 1.0f);
+    // Stroked arc.  Angles in radians, 0 = 12 o'clock, positive = clockwise
+    // (the natural gauge convention).
+    void add_arc(Vec2 center, float radius, float angle_min, float angle_max, Color color,
+                 int segments = 32, float thickness = 2.0f);
+    void add_triangle_filled(Vec2 a, Vec2 b, Vec2 c, Color color);
     // Textured quad (images, font glyphs).  uv in [0,1] of the texture.
     void add_image(const Rect& rect, Vec2 uv0, Vec2 uv1, Color color,
                    uint32_t texture_id = kTextureIdFontAtlas);
     // Draws UTF-8 text with the given font at `pos` (top-left of the line).
+    // `letter_spacing` > 0 adds extra tracking after each glyph (tracked caps).
     void add_text(const Font& font, Vec2 pos, Color color, const char* text,
-                  const char* text_end = nullptr);
+                  const char* text_end = nullptr, float letter_spacing = 0.0f);
+
+    // Appends another list's geometry after ours (commands are re-based).
+    void append(const DrawList& other);
 
     // Quad with explicit uvs — the low-level path used by text and images.
     void add_quad_uv(const Rect& rect, Vec2 uv0, Vec2 uv1, uint32_t rgba,

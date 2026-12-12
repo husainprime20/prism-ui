@@ -326,6 +326,62 @@ PRISM_API void prism_separator(prism_context *ctx);
 PRISM_API void prism_same_line(prism_context *ctx, float spacing);
 PRISM_API void prism_spacing(prism_context *ctx);
 
+/* ------------------------------------------------------------------ */
+/* v3: structure (scrolling, sections, tabs, choices)                  */
+/* ------------------------------------------------------------------ */
+
+/** Scrollable region; widgets submitted until prism_scroll_end() lay out
+ *  inside `height` pixels with smooth animated scrolling + a scrollbar.
+ *  Returns PRISM_OK. */
+PRISM_API prism_status prism_scroll_begin(prism_context *ctx, const char *str_id,
+                                          float height);
+PRISM_API void prism_scroll_end(prism_context *ctx);
+/** Collapsing section header.  `*open` persists across frames; returns 1
+ *  while the content is visible. */
+PRISM_API int32_t prism_collapsing(prism_context *ctx, const char *label, int32_t *open);
+/** Tab bar: prism_tabs_begin / prism_tab* / prism_tabs_end (animated
+ *  indicator).  `prism_tab` returns 1 when the tab was clicked this frame. */
+PRISM_API prism_status prism_tabs_begin(prism_context *ctx, const char *str_id);
+PRISM_API int32_t prism_tab(prism_context *ctx, const char *label, int32_t *selected);
+PRISM_API void prism_tabs_end(prism_context *ctx);
+/** Radio button; returns 1 when clicked. */
+PRISM_API int32_t prism_radio(prism_context *ctx, const char *label, int32_t *active);
+/** Dropdown selector over `count` items; returns 1 when the value changed. */
+PRISM_API int32_t prism_combo(prism_context *ctx, const char *label,
+                              const char *const *items, int32_t count, int32_t *current);
+
+/* ------------------------------------------------------------------ */
+/* v3: feedback & overlays                                             */
+/* ------------------------------------------------------------------ */
+
+PRISM_API void prism_tooltip(prism_context *ctx, const char *text);
+/** Tooltip for the previous widget, shown after a short hover delay. */
+PRISM_API void prism_set_item_tooltip(prism_context *ctx, const char *text);
+/** Transient notification toast: kind 0 info, 1 ok, 2 warn, 3 error. */
+PRISM_API void prism_toast(prism_context *ctx, int32_t kind, const char *message);
+/** Centered modal dialog; 1 while open.  Widgets go inside until
+ *  prism_modal_end().  One modal at a time. */
+PRISM_API int32_t prism_modal_begin(prism_context *ctx, const char *title);
+PRISM_API void prism_modal_end(prism_context *ctx);
+
+/* ------------------------------------------------------------------ */
+/* v3: data visualization & typography                                 */
+/* ------------------------------------------------------------------ */
+
+PRISM_API void prism_sparkline(prism_context *ctx, const float *values, int32_t count,
+                               float width, float height);
+/** Ring gauge (radial progress).  `caption` inside the ring, `value_text`
+ *  below it. */
+PRISM_API void prism_ring_gauge(prism_context *ctx, float fraction, float size,
+                                const char *caption, const char *value_text);
+/** Metric card (label / big value / unit). */
+PRISM_API void prism_metric(prism_context *ctx, const char *label, const char *value,
+                            const char *unit);
+PRISM_API void prism_heading(prism_context *ctx, const char *text);
+/** Tracked small caps (letter-spaced uppercase). */
+PRISM_API void prism_micro(prism_context *ctx, const char *text);
+PRISM_API void prism_text_wrapped(prism_context *ctx, const char *text, float wrap_width);
+
 /** Rectangle of the last submitted item (valid after any widget call). */
 PRISM_API prism_rect prism_get_item_rect(const prism_context *ctx);
 PRISM_API int32_t prism_is_item_hovered(const prism_context *ctx);

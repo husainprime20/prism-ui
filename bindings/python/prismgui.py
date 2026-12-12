@@ -372,6 +372,27 @@ _bind("prism_progress_bar", None, [c_void_p, c_float, c_float, c_char_p])
 _bind("prism_separator", None, [c_void_p])
 _bind("prism_same_line", None, [c_void_p, c_float])
 _bind("prism_spacing", None, [c_void_p])
+
+# v3: structure, overlays, data viz, typography
+_bind("prism_scroll_begin", c_int32, [c_void_p, c_char_p, c_float])
+_bind("prism_scroll_end", None, [c_void_p])
+_bind("prism_collapsing", c_int32, [c_void_p, c_char_p, POINTER(c_int32)])
+_bind("prism_tabs_begin", c_int32, [c_void_p, c_char_p])
+_bind("prism_tab", c_int32, [c_void_p, c_char_p, POINTER(c_int32)])
+_bind("prism_tabs_end", None, [c_void_p])
+_bind("prism_radio", c_int32, [c_void_p, c_char_p, POINTER(c_int32)])
+_bind("prism_combo", c_int32, [c_void_p, c_char_p, POINTER(c_char_p), c_int32, POINTER(c_int32)])
+_bind("prism_tooltip", None, [c_void_p, c_char_p])
+_bind("prism_set_item_tooltip", None, [c_void_p, c_char_p])
+_bind("prism_toast", None, [c_void_p, c_int32, c_char_p])
+_bind("prism_modal_begin", c_int32, [c_void_p, c_char_p])
+_bind("prism_modal_end", None, [c_void_p])
+_bind("prism_sparkline", None, [c_void_p, POINTER(c_float), c_int32, c_float, c_float])
+_bind("prism_ring_gauge", None, [c_void_p, c_float, c_float, c_char_p, c_char_p])
+_bind("prism_metric", None, [c_void_p, c_char_p, c_char_p, c_char_p])
+_bind("prism_heading", None, [c_void_p, c_char_p])
+_bind("prism_micro", None, [c_void_p, c_char_p])
+_bind("prism_text_wrapped", None, [c_void_p, c_char_p, c_float])
 _bind("prism_get_item_rect", Rect, [c_void_p])
 _bind("prism_is_item_hovered", c_int32, [c_void_p])
 _bind("prism_is_item_active", c_int32, [c_void_p])
@@ -497,12 +518,14 @@ class Context:
             self._handle = None
 
     # --- frame lifecycle ---
-    def begin_frame(self, width: float, height: float, dpi_scale: float = 1.0) -> None:
+    def begin_frame(self, width: float, height: float, dpi_scale: float = 1.0,
+                    time_seconds: float = 0.0) -> None:
         params = _FrameParams()
         params.struct_size = ctypes.sizeof(_FrameParams)
         params.display_width = width
         params.display_height = height
         params.dpi_scale = dpi_scale
+        params.time_seconds = time_seconds
         _lib.prism_begin_frame(self._handle, ctypes.byref(params))
 
     def end_frame(self) -> None:
@@ -566,6 +589,83 @@ class Context:
 
     def item_rect(self) -> Rect:
         return _lib.prism_get_item_rect(self._handle)
+
+    # --- v3: structure ---
+    def scroll_begin(self, str_id: str, height: float) -> None:
+        _check(_lib.prism_scroll_begin(self._handle, str_id.encode("utf-8"), height))
+
+    def scroll_end(self) -> None:
+        _lib.prism_scroll_end(self._handle)
+
+    def collapsing(self, label: str, open: bool) -> bool:
+        """Returns the (possibly new) open flag; call content widgets when True."""
+        v = c_int32(1 if open else 0)
+        _lib.prism_collapsing(self._handle, label.encode("utf-8"), ctypes.byref(v))
+        return bool(v.value)
+
+    def tabs_begin(self, str_id: str) -> None:
+        _check(_lib.prism_tabs_begin(self._handle, str_id.encode("utf-8")))
+
+    def tab(self, label: str, selected: bool) -> bool:
+        """Returns the (possibly new) selected flag."""
+        v = c_int32(1 if selected else 0)
+        _lib.prism_tab(self._handle, label.encode("utf-8"), ctypes.byref(v))
+        return bool(v.value)
+
+    def tabs_end(self) -> None:
+        _lib.prism_tabs_end(self._handle)
+
+    def radio(self, label: str, active: bool) -> bool:
+        v = c_int32(1 if active else 0)
+        _lib.prism_radio(self._handle, label.encode("utf-8"), ctypes.byref(v))
+        return bool(v.value)
+
+    def combo(self, label: str, items: List[str], current: int) -> int:
+        """Dropdown selector; returns the (possibly new) index."""
+        arr = (c_char_p * len(items))(*[s.encode("utf-8") for s in items])
+        v = c_int32(current)
+        _lib.prism_combo(self._handle, label.encode("utf-8"), arr, len(items), ctypes.byref(v))
+        return v.value
+
+    # --- v3: feedback & overlays ---
+    def tooltip(self, text: str) -> None:
+        _lib.prism_tooltip(self._handle, text.encode("utf-8"))
+
+    def set_item_tooltip(self, text: str) -> None:
+        _lib.prism_set_item_tooltip(self._handle, text.encode("utf-8"))
+
+    def toast(self, message: str, kind: int = 0) -> None:
+        _lib.prism_toast(self._handle, kind, message.encode("utf-8"))
+
+    def modal_begin(self, title: str) -> bool:
+        return bool(_lib.prism_modal_begin(self._handle, title.encode("utf-8")))
+
+    def modal_end(self) -> None:
+        _lib.prism_modal_end(self._handle)
+
+    # --- v3: data visualization ---
+    def sparkline(self, values: List[float], width: float = 0.0, height: float = 28.0) -> None:
+        arr = (c_float * len(values))(*values)
+        _lib.prism_sparkline(self._handle, arr, len(values), width, height)
+
+    def ring_gauge(self, fraction: float, size: float = 64.0,
+                   caption: str = "", value_text: str = "") -> None:
+        _lib.prism_ring_gauge(self._handle, fraction, size,
+                              caption.encode("utf-8"), value_text.encode("utf-8"))
+
+    def metric(self, label: str, value: str, unit: str = "") -> None:
+        _lib.prism_metric(self._handle, label.encode("utf-8"),
+                          value.encode("utf-8"), unit.encode("utf-8"))
+
+    # --- v3: typography ---
+    def heading(self, text: str) -> None:
+        _lib.prism_heading(self._handle, text.encode("utf-8"))
+
+    def micro(self, text: str) -> None:
+        _lib.prism_micro(self._handle, text.encode("utf-8"))
+
+    def text_wrapped(self, text: str, wrap_width: float = 0.0) -> None:
+        _lib.prism_text_wrapped(self._handle, text.encode("utf-8"), wrap_width)
 
     # --- output ---
     def draw_data(self) -> DrawData:

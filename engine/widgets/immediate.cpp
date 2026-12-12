@@ -2,6 +2,7 @@
 #include "engine/widgets/immediate.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -25,6 +26,12 @@ void split_id(const char* label, const char** begin, const char** end,
     e = b + storage.size();
     *begin = b;
     *end = e;
+}
+
+Color mix(Color a, Color b, float t) {
+    t = clamp(t, 0.0f, 1.0f);
+    return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t,
+            a.a + (b.a - a.a) * t};
 }
 
 size_t utf8_prev(const char* text, size_t caret) {
@@ -100,6 +107,8 @@ void Context::begin_frame(const FrameParams& params) {
     }
     input_.begin_frame();
     draw_.reset(Rect{0.0f, 0.0f, params.display_width, params.display_height});
+    overlay_.reset(draw_.clip_rect());
+    ui_time_ += double(dt_);
 
     // Persistent root panel covering the display (for widgets outside a
     // titled panel).
@@ -132,7 +141,14 @@ void Context::end_frame() {
         PRISM_LOG_WARN("end_frame: panel '%u' not ended; auto-ending", panel_stack_.back().id);
         end_panel();
     }
+    while (!scroll_stack_.empty()) {
+        PRISM_LOG_WARN("end_frame: scroll region not ended; auto-ending");
+        end_scroll();
+    }
     panel_stack_.clear();
+    draw_tooltip();
+    draw_toasts();
+    draw_.append(overlay_); // overlays always draw on top
     in_frame_ = false;
 }
 
@@ -550,6 +566,570 @@ void Context::same_line(float spacing) {
 void Context::spacing() {
     PanelFrame& panel = panel_stack_.back();
     panel.cursor.y += theme_.item_spacing_y;
+}
+
+// ------------------------------------------------------ v3: structure -----
+
+bool Context::begin_scroll(const char* str_id, float height) {
+    PanelFrame& panel = panel_stack_.back();
+    const uint32_t id = item_id(str_id);
+    ScrollState& st = scrolls_[id];
+    const float w = content_width();
+    const Rect view{panel.body.x + theme_.window_padding_x, panel.cursor.y, w,
+                    std::max(40.0f, height)};
+    st.view_h = view.height;
+
+    // Wheel over the view adjusts the target; offset follows with smoothing.
+    const Vec2 mouse = input_.mouse_pos();
+    st.hovering = view.contains(mouse);
+    if (st.hovering) {
+        const float wheel = input_.scroll_delta().y;
+        if (wheel != 0.0f) {
+            st.target -= wheel * 48.0f;
+        }
+    }
+    const float max_scroll = std::max(0.0f, st.content_h - st.view_h);
+    st.target = clamp(st.target, 0.0f, max_scroll);
+    const float k = 1.0f - std::exp(-dt_ * 16.0f); // frame-rate independent ease
+    st.offset += (st.target - st.offset) * k;
+    if (std::fabs(st.target - st.offset) < 0.05f) {
+        st.offset = st.target;
+    }
+
+    ui::Painter painter(draw_, *font_, theme_);
+    painter.popup_frame(view, 1.0f);
+    draw_.push_clip_rect(view.expand(-1.0f));
+
+    ScrollFrame frame;
+    frame.id = id;
+    frame.saved_cursor = panel.cursor;
+    frame.view = view;
+    scroll_stack_.push_back(frame);
+    panel.cursor = {view.x + theme_.window_padding_x * 0.5f,
+                    view.y + 6.0f - st.offset};
+    return true;
+}
+
+void Context::end_scroll() {
+    if (scroll_stack_.empty()) {
+        return;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    const ScrollFrame frame = scroll_stack_.back();
+    scroll_stack_.pop_back();
+    ScrollState& st = scrolls_[frame.id];
+    // Content height: how far the cursor traveled (undo the applied offset).
+    st.content_h = (panel.cursor.y - (frame.view.y + 6.0f - st.offset)) + 12.0f;
+    draw_.pop_clip_rect();
+
+    // Animated scrollbar on the right edge.
+    const float max_scroll = std::max(0.0f, st.content_h - st.view_h);
+    if (max_scroll > 0.5f) {
+        const Rect track{frame.view.x + frame.view.width - 9.0f, frame.view.y + 4.0f, 5.0f,
+                         frame.view.height - 8.0f};
+        const float thumb_frac = st.view_h / st.content_h;
+        const float thumb_pos = st.offset / max_scroll;
+        ui::Painter painter(draw_, *font_, theme_);
+        const float hover_t =
+            anim_toward(frame.id * 2654435761u + 7u, st.hovering, 2.2f);
+        Color track_bg = theme_.frame_bg;
+        track_bg.a *= 0.45f + 0.55f * hover_t;
+        painter.scrollbar(track, thumb_pos, thumb_frac, hover_t);
+    }
+
+    panel.cursor = frame.saved_cursor;
+    Rect done{frame.view.x, frame.view.y, frame.view.width, frame.view.height};
+    advance_after_item(done);
+}
+
+bool Context::collapsing(const char* label, bool* open) {
+    if (!open) {
+        return false;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    const char *b, *e;
+    std::string storage;
+    split_id(label, &b, &e, storage);
+    const float h = theme_.item_height + 4.0f;
+    const Rect rect = row_rect(h);
+    const uint32_t id = item_id(label);
+    const Interaction ix = interact(id, rect);
+
+    if (ix.clicked) {
+        *open = !*open;
+    }
+    const float open_t = anim_toward(id * 2654435761u + 3u, *open, 1.4f);
+    const float hover_t = anim_toward(id * 2654435761u + 1u, ix.hovered);
+
+    ui::Painter painter(draw_, *font_, theme_);
+    // Hover background.
+    if (hover_t > 0.002f) {
+        Color bg = theme_.frame_bg_hovered;
+        bg.a *= hover_t * 0.6f;
+        draw_.add_rect_filled(rect, bg, theme_.frame_rounding);
+    }
+    // Chevron crossfade: right (closed) -> down (open).
+    const Vec2 c{rect.x + 14.0f, rect.y + rect.height * 0.5f};
+    Color chev = mix(theme_.text_dim, theme_.text, hover_t);
+    chev.a *= (1.0f - open_t);
+    painter.chevron(c, 9.0f, false, chev);
+    Color chev2 = mix(theme_.text_dim, theme_.text, hover_t);
+    chev2.a *= open_t;
+    painter.chevron(c, 9.0f, true, chev2);
+    painter.text({rect.x + 30.0f, rect.y + (rect.height - font_->line_height()) * 0.5f},
+                 b, e, mix(theme_.text, theme_.text, hover_t));
+
+    advance_after_item(rect);
+    return *open;
+}
+
+bool Context::begin_tabs(const char* str_id) {
+    PanelFrame& panel = panel_stack_.back();
+    const uint32_t id = item_id(str_id);
+    tabs_[id]; // ensure state
+    tab_stack_.push_back({id, panel.cursor.x, panel.cursor.y, 0.0f, 0.0f, 0.0f, 0});
+    return true;
+}
+
+bool Context::tab(const char* label, bool* selected) {
+    if (tab_stack_.empty() || !selected) {
+        return false;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    TabFrame& tf = tab_stack_.back();
+    const char *b, *e;
+    std::string storage;
+    split_id(label, &b, &e, storage);
+    const Vec2 sz = text_size(b, e);
+    const float w = sz.x + 36.0f;
+    const float h = theme_.item_height + 6.0f;
+    const Rect rect{panel.cursor.x, panel.cursor.y, w, h};
+    const uint32_t id = item_id(label);
+    const Interaction ix = interact(id, rect);
+
+    TabState& ts = tabs_[tf.id];
+    const int idx = tab_stack_.back().next_index++;
+    bool changed = false;
+    if (ix.clicked) {
+        *selected = true;
+        ts.selected_index = idx;
+        changed = true;
+    } else if (ts.selected_index >= 0 && ts.selected_index != idx) {
+        // Enforce exclusivity: after the user has clicked once, only the
+        // clicked tab stays selected (heals one frame after sibling clicks).
+        *selected = false;
+    }
+    ui::Painter painter(draw_, *font_, theme_);
+    painter.tab_button(rect, b, *selected,
+                       anim_toward(id * 2654435761u + 1u, ix.hovered),
+                       anim_toward(id * 2654435761u + 2u, *selected, 1.5f));
+    if (*selected) {
+        tf.target_x = rect.x;
+        tf.target_w = rect.width;
+    }
+    panel.cursor.x += w + 4.0f;
+    tf.row_w += w + 4.0f;
+    return changed;
+}
+
+void Context::end_tabs() {
+    if (tab_stack_.empty()) {
+        return;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    const TabFrame tf = tab_stack_.back();
+    tab_stack_.pop_back();
+    TabState& ts = tabs_[tf.id];
+
+    // Animated indicator sliding between tabs.
+    const float k = 1.0f - std::exp(-dt_ * 18.0f);
+    ts.indicator_x += (tf.target_x - ts.indicator_x) * k;
+    ts.indicator_w += (tf.target_w - ts.indicator_w) * k;
+    if (ts.indicator_w < 1.0f) {
+        ts.indicator_x = tf.target_x;
+        ts.indicator_w = tf.target_w;
+    }
+    ui::Painter painter(draw_, *font_, theme_);
+    if (ts.indicator_w > 1.0f) {
+        painter.tab_indicator({ts.indicator_x, tf.start_y + theme_.item_height + 2.0f,
+                               ts.indicator_w, 3.0f},
+                              1.0f);
+    }
+    // Hairline under the whole tab row.
+    draw_.add_line({tf.start_x, tf.start_y + theme_.item_height + 5.0f},
+                   {tf.start_x + std::max(tf.row_w, content_width()),
+                    tf.start_y + theme_.item_height + 5.0f},
+                   theme_.separator, 1.0f);
+    panel.cursor.x = panel.body.x + theme_.window_padding_x;
+    panel.cursor.y = tf.start_y + theme_.item_height + 12.0f;
+}
+
+bool Context::radio(const char* label, bool* active) {
+    if (!active) {
+        return false;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    const char *b, *e;
+    std::string storage;
+    split_id(label, &b, &e, storage);
+    const float h = theme_.item_height;
+    const Rect rect = row_rect(h);
+    const uint32_t id = item_id(label);
+    const Interaction ix = interact(id, rect);
+
+    bool changed = false;
+    if (ix.clicked && !*active) {
+        *active = true;
+        changed = true;
+    }
+    ui::Painter painter(draw_, *font_, theme_);
+    const Rect box{rect.x, rect.y + (rect.height - 18.0f) * 0.5f, 18.0f, 18.0f};
+    painter.radio_dot(box, *active,
+                      anim_toward(id * 2654435761u + 4u, *active, 1.5f));
+    painter.text({rect.x + 28.0f, rect.y + (rect.height - font_->line_height()) * 0.5f},
+                 b, e, *active ? theme_.text : theme_.text_dim);
+    advance_after_item(rect);
+    return changed;
+}
+
+bool Context::combo(const char* label, const char* const* items, int count,
+                    int* current) {
+    if (!items || count <= 0 || !current) {
+        return false;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    const char *b, *e;
+    std::string storage;
+    split_id(label, &b, &e, storage);
+    const float h = theme_.item_height;
+    const uint32_t id = item_id(label);
+    ComboState& state = combos_[id];
+
+    // Label on the left half, selector on the right half.
+    const Rect full = row_rect(h);
+    const float label_w = full.width * 0.42f;
+    const Rect box{full.x + label_w, full.y, full.width - label_w, h};
+    ui::Painter painter(draw_, *font_, theme_);
+    painter.text({full.x, full.y + (h - font_->line_height()) * 0.5f}, b, e,
+                 theme_.text_dim);
+
+    const Interaction ix = interact(id, box);
+    bool changed = false;
+    if (!state.open) {
+        painter.input_frame(box, *current >= 0 && *current < count ? items[*current] : "",
+                            nullptr, 0, false);
+        painter.chevron({box.x + box.width - 16.0f, box.y + h * 0.5f}, 8.0f, true,
+                        theme_.text_dim);
+        if (ix.clicked) {
+            state.open = true;
+        }
+    } else {
+        painter.input_frame(box, *current >= 0 && *current < count ? items[*current] : "",
+                            nullptr, 0, true);
+        painter.chevron({box.x + box.width - 16.0f, box.y + h * 0.5f}, 8.0f, false,
+                        theme_.text);
+
+        // Dropdown list: drawn in the overlay so it floats above everything.
+        const float row_h = 26.0f;
+        const float list_h = std::min(float(count) * row_h + 8.0f, 232.0f);
+        const Rect popup{box.x, box.y + h + 3.0f, box.width, list_h};
+        ui::Painter op(overlay_, *font_, theme_);
+        op.popup_frame(popup, 1.0f);
+        const Vec2 mouse = input_.mouse_pos();
+        bool clicked_inside = false;
+        for (int i = 0; i < count; ++i) {
+            const Rect row{popup.x + 4.0f, popup.y + 4.0f + float(i) * row_h,
+                           popup.width - 8.0f, row_h};
+            if (i > 0 && row.y + row.height > popup.y + popup.height - 2.0f) {
+                break; // cap (scrollable dropdowns come with scroll widgets)
+            }
+            const bool row_hover = row.contains(mouse);
+            if (row_hover && (i != *current)) {
+                Color bg = theme_.frame_bg_hovered;
+                bg.a *= 0.8f;
+                overlay_.add_rect_filled(row, bg, 4.0f);
+            }
+            if (i == *current) {
+                Color bg = theme_.accent;
+                bg.a *= 0.18f;
+                overlay_.add_rect_filled(row, bg, 4.0f);
+            }
+            op.text({row.x + 10.0f, row.y + (row_h - font_->line_height()) * 0.5f},
+                    items[i], nullptr,
+                    i == *current ? theme_.text : theme_.text_dim);
+            if (row_hover && input_.mouse_clicked(PRISM_MOUSE_BUTTON_LEFT)) {
+                *current = i;
+                changed = true;
+                clicked_inside = true;
+            }
+        }
+        if (clicked_inside ||
+            (input_.mouse_clicked(PRISM_MOUSE_BUTTON_LEFT) && !popup.contains(mouse) &&
+             !box.contains(mouse))) {
+            state.open = false;
+        }
+    }
+    advance_after_item(full);
+    return changed;
+}
+
+// ------------------------------------------------------- v3: overlays -----
+
+void Context::tooltip(const char* text) {
+    if (!text) {
+        return;
+    }
+    ui::Painter op(overlay_, *font_, theme_);
+    const Vec2 sz = font_->measure(text);
+    const Vec2 mouse = input_.mouse_pos();
+    const Rect r{mouse.x + 16.0f, mouse.y + 20.0f, sz.x + 20.0f, sz.y + 12.0f};
+    op.popup_frame(r, 1.0f);
+    op.text({r.x + 10.0f, r.y + 6.0f}, text, nullptr, theme_.text);
+}
+
+void Context::set_item_tooltip(const char* text) {
+    if (!text || !last_item_hovered_) {
+        return;
+    }
+    const uint32_t id = last_item_rect_.x == 0.0f && last_item_rect_.y == 0.0f
+                            ? 1u
+                            : uint32_t(last_item_rect_.x * 7.31f + last_item_rect_.y * 13.7f);
+    if (tooltip_item_id_ != id) {
+        tooltip_item_id_ = id;
+        tooltip_hover_start_ = ui_time_;
+    }
+    tooltip_text_ = text;
+}
+
+void Context::draw_tooltip() {
+    if (tooltip_text_.empty() || tooltip_item_id_ == 0) {
+        return;
+    }
+    if (ui_time_ - tooltip_hover_start_ < 0.45) {
+        return; // hover delay
+    }
+    if (!last_item_hovered_) {
+        tooltip_text_.clear();
+        tooltip_item_id_ = 0;
+        return;
+    }
+    ui::Painter op(overlay_, *font_, theme_);
+    const Vec2 sz = font_->measure(tooltip_text_.c_str());
+    const Vec2 mouse = input_.mouse_pos();
+    const Rect r{mouse.x + 16.0f, mouse.y + 20.0f, sz.x + 20.0f, sz.y + 12.0f};
+    op.popup_frame(r, 1.0f);
+    op.text({r.x + 10.0f, r.y + 6.0f}, tooltip_text_.c_str(), nullptr, theme_.text);
+}
+
+void Context::toast(int kind, const char* message) {
+    if (!message) {
+        return;
+    }
+    ToastItem item;
+    item.kind = clamp(kind, 0, 3);
+    item.message = message;
+    item.start = ui_time_;
+    toasts_.push_back(item);
+    if (toasts_.size() > 6) {
+        toasts_.erase(toasts_.begin());
+    }
+}
+
+void Context::draw_toasts() {
+    if (toasts_.empty()) {
+        return;
+    }
+    ui::Painter op(overlay_, *font_, theme_);
+    const float x = frame_.display_width - 356.0f;
+    float y = 18.0f;
+    size_t shown = 0;
+    for (size_t i = 0; i < toasts_.size();) {
+        ToastItem& t = toasts_[i];
+        const double age = ui_time_ - t.start;
+        if (age > 3.8) {
+            toasts_.erase(toasts_.begin() + long(i));
+            continue;
+        }
+        // Slide in from the right (0.32s), fade out at the end.
+        const float in_t = ease_out_cubic(float(std::min(age / 0.32, 1.0)));
+        const float out_a = age > 3.2 ? float(1.0 - (age - 3.2) / 0.6) : 1.0f;
+        const float slide = (1.0f - in_t) * 64.0f;
+        const Rect r{x + slide, y, 338.0f, 46.0f};
+        op.toast_card(r, t.kind, t.message.c_str(), clamp(out_a, 0.0f, 1.0f));
+        y += 54.0f;
+        if (++shown >= 4) {
+            break;
+        }
+        ++i;
+    }
+}
+
+bool Context::begin_modal(const char* title) {
+    if (modal_id_ != 0) {
+        return false; // one modal at a time
+    }
+    const uint32_t id = item_id(title ? title : "##modal");
+    modal_id_ = id;
+
+    // Dim layer.
+    overlay_.add_rect_filled(draw_.clip_rect(), Color{0.0f, 0.0f, 0.0f, 0.45f}, 0.0f);
+
+    // Cached auto-height (one-frame lag, standard immediate-mode trick).
+    float& cached_h = modal_heights_[id];
+    if (cached_h < 80.0f) {
+        cached_h = 220.0f;
+    }
+    const float w = std::min(460.0f, frame_.display_width - 60.0f);
+    const Rect card{(frame_.display_width - w) * 0.5f,
+                    (frame_.display_height - cached_h) * 0.5f, w, cached_h};
+    ui::Painter op(overlay_, *font_, theme_);
+    op.popup_frame(card, 1.0f);
+    // Title bar.
+    if (title && *title) {
+        const Vec2 ts = font_->measure(title);
+        op.text({card.x + 20.0f, card.y + 16.0f}, title, nullptr, theme_.text);
+        draw_.add_line({card.x + 20.0f, card.y + 20.0f + ts.y},
+                       {card.x + card.width - 20.0f, card.y + 20.0f + ts.y},
+                       theme_.separator, 1.0f);
+    }
+
+    // Content panel inside the card.
+    PanelFrame p;
+    p.id = id;
+    p.rect = card;
+    p.body = card.expand(-20.0f);
+    p.body.y += title && *title ? 36.0f : 8.0f;
+    p.body.height -= title && *title ? 56.0f : 28.0f;
+    p.cursor = {p.body.x, p.body.y + 10.0f};
+    p.content_min = p.cursor;
+    p.content_max = p.cursor;
+    p.is_root = true; // no panel chrome; card is already painted
+    panel_stack_.push_back(p);
+    return true;
+}
+
+void Context::end_modal() {
+    if (modal_id_ == 0 || panel_stack_.empty()) {
+        return;
+    }
+    const PanelFrame p = panel_stack_.back();
+    panel_stack_.pop_back();
+    float& cached_h = modal_heights_[p.id];
+    const float content_h = (p.content_max.y - p.rect.y) + 44.0f;
+    cached_h = clamp(content_h, 140.0f, frame_.display_height - 40.0f);
+    modal_id_ = 0;
+}
+
+// ---------------------------------------------------- v3: visualization --
+
+void Context::sparkline(const float* values, int count, float width, float height) {
+    PanelFrame& panel = panel_stack_.back();
+    const float w = width > 0.0f ? width : content_width();
+    const Rect rect{panel.cursor.x, panel.cursor.y, w, height};
+    float max_v = 0.0f;
+    for (int i = 0; i < count; ++i) {
+        max_v = std::max(max_v, values[i]);
+    }
+    ui::Painter painter(draw_, *font_, theme_);
+    Color line_c = theme_.accent;
+    Color fill_c = theme_.accent;
+    fill_c.a *= 0.14f;
+    painter.sparkline(rect, values, count, max_v * 1.15f + 0.001f, line_c, fill_c);
+    advance_after_item(rect);
+}
+
+void Context::ring_gauge(float fraction, float size, const char* caption,
+                         const char* value_text) {
+    PanelFrame& panel = panel_stack_.back();
+    const Rect rect{panel.cursor.x, panel.cursor.y, size, size + 18.0f};
+    ui::Painter painter(draw_, *font_, theme_);
+    painter.ring_gauge(rect, fraction, caption, value_text);
+    advance_after_item(rect);
+}
+
+void Context::metric(const char* label, const char* value, const char* unit) {
+    PanelFrame& panel = panel_stack_.back();
+    const float w = (content_width() - theme_.item_spacing_x) * 0.5f;
+    const Rect rect{panel.cursor.x, panel.cursor.y, std::max(120.0f, w), 72.0f};
+    const uint32_t id = item_id(label);
+    const Interaction ix = interact(id, rect);
+    ui::Painter painter(draw_, *font_, theme_);
+    painter.metric_card(rect, label, value, unit,
+                        anim_toward(id * 2654435761u + 5u, ix.hovered, 2.0f));
+    advance_after_item(rect);
+}
+
+// ------------------------------------------------------ v3: typography ---
+
+void Context::heading(const char* text) {
+    if (!text) {
+        return;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    const Vec2 size = text_size(text);
+    const Rect rect{panel.cursor.x, panel.cursor.y, size.x, size.y + 4.0f};
+    draw_.add_text(*font_, {rect.x, rect.y}, theme_.text, text, nullptr, 0.4f);
+    advance_after_item(rect);
+}
+
+void Context::micro(const char* text) {
+    if (!text) {
+        return;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    // Tracked small caps: uppercase + tracking.
+    std::string up;
+    for (const char* p = text; *p; ++p) {
+        up += char(std::toupper((unsigned char)*p));
+    }
+    const Vec2 size = font_->measure(up.c_str());
+    const Rect rect{panel.cursor.x, panel.cursor.y, size.x + float(up.size()) * 1.2f,
+                    size.y};
+    draw_.add_text(*font_, {rect.x, rect.y}, theme_.text_dim, up.c_str(), nullptr, 1.2f);
+    advance_after_item(rect);
+}
+
+void Context::text_wrapped(const char* text, float wrap_width) {
+    if (!text) {
+        return;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    const float wrap = wrap_width > 0.0f ? wrap_width : content_width();
+    const char* p = text;
+    float y = panel.cursor.y;
+    float max_x = 0.0f;
+    std::string line;
+    auto flush = [&](const char* begin, const char* end) {
+        const Vec2 sz = font_->measure(begin, end);
+        draw_.add_text(*font_, {panel.cursor.x, y}, theme_.text, begin, end);
+        y += font_->line_height();
+        max_x = std::max(max_x, sz.x);
+    };
+    const char* word_start = p;
+    const char* line_start = p;
+    for (;;) {
+        if (*p == '\n' || *p == '\0') {
+            flush(line_start, p);
+            line_start = p + 1;
+            word_start = line_start;
+            if (*p == '\0') {
+                break;
+            }
+            ++p;
+            continue;
+        }
+        if (*p == ' ') {
+            const Vec2 candidate = font_->measure(line_start, p);
+            if (candidate.x > wrap && p > line_start) {
+                flush(line_start, word_start > line_start ? word_start : p);
+                line_start = word_start > line_start ? word_start : p + 1;
+            }
+            word_start = p + 1;
+        }
+        ++p;
+    }
+    const Rect rect{panel.cursor.x, panel.cursor.y, wrap, y - panel.cursor.y};
+    advance_after_item(rect);
 }
 
 // ------------------------------------------------------------- output ----

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstring>
 
 #include "engine/rendering/font.h"
 
@@ -313,15 +314,129 @@ void DrawList::add_image(const Rect& rect, Vec2 uv0, Vec2 uv1, Color color,
               uv1.x, uv1.y, color.to_u32(), texture_id);
 }
 
+namespace {
+
+// Arc parameterization for gauges: 0 rad = 12 o'clock, positive = clockwise.
+inline Vec2 arc_point(Vec2 center, float radius, float angle) {
+    const float a = angle - kPi * 0.5f;
+    return {center.x + std::cos(a) * radius, center.y + std::sin(a) * radius};
+}
+
+} // namespace
+
+void DrawList::add_circle(Vec2 center, float radius, Color color, int segments,
+                          float thickness) {
+    add_arc(center, radius, 0.0f, 2.0f * kPi, color, segments, thickness);
+}
+
+void DrawList::add_arc(Vec2 center, float radius, float angle_min, float angle_max,
+                       Color color, int segments, float thickness) {
+    if (radius <= 0.5f || color.a <= 0.0f || angle_max - angle_min < 0.001f) {
+        return;
+    }
+    if (segments < 3) {
+        segments = 3;
+    }
+    const float sweep = angle_max - angle_min;
+    const int steps = std::max(1, int(sweep / (2.0f * kPi) * float(segments)));
+    const float half = thickness * 0.5f;
+    const uint32_t rgba = color.to_u32();
+    if (vertices.size() + size_t(steps + 1) * 4 > 65535u) {
+        return;
+    }
+    ensure_command(kTextureIdSolid);
+    const uint16_t base = uint16_t(vertices.size());
+    for (int i = 0; i <= steps; ++i) {
+        const float t = float(i) / float(steps);
+        const Vec2 p = arc_point(center, radius, angle_min + sweep * t);
+        const Vec2 outer = {p.x + (p.x - center.x) / radius * half,
+                            p.y + (p.y - center.y) / radius * half};
+        const Vec2 inner = {p.x - (p.x - center.x) / radius * half,
+                            p.y - (p.y - center.y) / radius * half};
+        vertices.push_back({outer.x, outer.y, 0, 0, rgba});
+        vertices.push_back({inner.x, inner.y, 0, 0, rgba});
+    }
+    for (int i = 0; i < steps; ++i) {
+        const uint16_t v0 = uint16_t(base + i * 2);
+        indices.push_back(v0);
+        indices.push_back(uint16_t(v0 + 1));
+        indices.push_back(uint16_t(v0 + 2));
+        indices.push_back(v0);
+        indices.push_back(uint16_t(v0 + 2));
+        indices.push_back(uint16_t(v0 + 3));
+        commands.back().index_count += 6;
+    }
+}
+
+void DrawList::add_triangle_filled(Vec2 a, Vec2 b, Vec2 c, Color color) {
+    const Vec2 pts[3] = {a, b, c};
+    add_poly_filled(pts, 3, color.to_u32());
+}
+
 void DrawList::add_text(const Font& font, Vec2 pos, Color color, const char* text,
-                        const char* text_end) {
+                        const char* text_end, float letter_spacing) {
     if (!text || color.a <= 0.0f) {
         return;
     }
     if (!text_end) {
         text_end = text + std::strlen(text);
     }
-    font.draw(*this, pos, color.to_u32(), text, text_end);
+    if (letter_spacing <= 0.0f) {
+        font.draw(*this, pos, color.to_u32(), text, text_end);
+        return;
+    }
+    // Tracked text: draw glyph by glyph, adding the tracking after each.
+    float x = pos.x;
+    const char* p = text;
+    char glyph[5];
+    while (p < text_end) {
+        uint32_t cp = 0;
+        int len = 1;
+        const unsigned char c0 = (unsigned char)*p;
+        if (c0 < 0x80) {
+            cp = c0;
+        } else if ((c0 >> 5) == 0x6 && p + 1 < text_end) {
+            cp = ((c0 & 0x1Fu) << 6) | ((unsigned char)p[1] & 0x3Fu);
+            len = 2;
+        } else if ((c0 >> 4) == 0xE && p + 2 < text_end) {
+            cp = ((c0 & 0x0Fu) << 12) | (((unsigned char)p[1] & 0x3Fu) << 6) |
+                 ((unsigned char)p[2] & 0x3Fu);
+            len = 3;
+        } else if ((c0 >> 3) == 0x1E && p + 3 < text_end) {
+            cp = ((c0 & 0x07u) << 18) | (((unsigned char)p[1] & 0x3Fu) << 12) |
+                 (((unsigned char)p[2] & 0x3Fu) << 6) | ((unsigned char)p[3] & 0x3Fu);
+            len = 4;
+        }
+        std::memcpy(glyph, p, size_t(len));
+        glyph[len] = '\0';
+        font.draw(*this, {x, pos.y}, color.to_u32(), glyph, glyph + len);
+        x += font.codepoint_advance(cp) + letter_spacing;
+        p += len;
+    }
+}
+
+void DrawList::append(const DrawList& other) {
+    if (other.indices.empty()) {
+        return;
+    }
+    if (vertices.size() + other.vertices.size() > 65535u) {
+        return;
+    }
+    const uint16_t base = uint16_t(vertices.size());
+    const size_t index_base = indices.size();
+    vertices.insert(vertices.end(), other.vertices.begin(), other.vertices.end());
+    indices.reserve(indices.size() + other.indices.size());
+    for (uint16_t idx : other.indices) {
+        indices.push_back(uint16_t(idx + base));
+    }
+    for (const DrawCmd& cmd : other.commands) {
+        if (cmd.index_count == 0) {
+            continue;
+        }
+        DrawCmd merged = cmd;
+        merged.index_offset = uint32_t(index_base + cmd.index_offset);
+        commands.push_back(merged);
+    }
 }
 
 } // namespace prism::r
