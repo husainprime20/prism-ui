@@ -68,9 +68,14 @@ public:
     void text_colored(Color color, const char* text);
     bool button(const char* label);
     bool button_sized(const char* label, Vec2 size);
+    // Hit target with no visuals (custom rows, nav items, card clicks).
+    bool invisible_button(const char* str_id, Vec2 size);
     bool checkbox(const char* label, bool* value);
     bool slider_float(const char* label, float* value, float v_min, float v_max,
                       const char* fmt);
+    // Explicit-width slider (app chrome, sidebars).  width 0 = full row.
+    bool slider_float_sized(const char* label, float* value, float v_min, float v_max,
+                            float width, const char* fmt);
     bool input_text(const char* label, char* buf, size_t buf_size);
     void progress_bar(float fraction, float width, const char* overlay_text);
     void separator();
@@ -119,11 +124,19 @@ public:
     void dummy(Vec2 size);
     // Raw drawing at absolute display coordinates (custom app surfaces).
     void canvas_rect_filled(const Rect& rect, Color color, float rounding = 0.0f);
+    void canvas_rect_gradient(const Rect& rect, Color top, Color bottom,
+                              float rounding = 0.0f);
     void canvas_rect(const Rect& rect, Color color, float rounding = 0.0f,
                      float thickness = 1.0f);
     void canvas_line(Vec2 a, Vec2 b, Color color, float thickness = 1.0f);
-    void canvas_text(Vec2 pos, const char* text, Color color);
+    void canvas_text(Vec2 pos, const char* text, Color color, float scale = 1.0f);
     void canvas_circle_filled(Vec2 center, float radius, Color color);
+    void canvas_circle(Vec2 center, float radius, Color color, float thickness = 1.0f);
+    // Arc: radians, 0 = 12 o'clock, positive = clockwise.
+    void canvas_arc(Vec2 center, float radius, float angle_min, float angle_max,
+                    Color color, float thickness = 2.0f);
+    // Scaled flowing text (display numerals) at the cursor.
+    void text_scaled(const char* text, float scale);
 
     // --- item queries (valid after a widget call) ---
     Rect last_item_rect() const { return last_item_rect_; }

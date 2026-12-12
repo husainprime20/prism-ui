@@ -12,6 +12,8 @@ layout(push_constant) uniform Push {
 } pc;
 void main() {
     v_uv = a_uv;
-    v_color = a_color;
+    // Vertex colors are packed 0xRRGGBBAA (Color::to_u32); both backends
+    // deliver the raw bytes as (a,b,g,r), so swizzle back here.
+    v_color = a_color.wzyx;
     gl_Position = vec4(a_pos * pc.scale + pc.translate, 0.0, 1.0);
 }

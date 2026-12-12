@@ -66,9 +66,11 @@ public:
     void add_image(const Rect& rect, Vec2 uv0, Vec2 uv1, Color color,
                    uint32_t texture_id = kTextureIdFontAtlas);
     // Draws UTF-8 text with the given font at `pos` (top-left of the line).
-    // `letter_spacing` > 0 adds extra tracking after each glyph (tracked caps).
+    // `letter_spacing` > 0 adds extra tracking after each glyph (tracked caps);
+    // `scale` multiplies the logical size (display numerals).
     void add_text(const Font& font, Vec2 pos, Color color, const char* text,
-                  const char* text_end = nullptr, float letter_spacing = 0.0f);
+                  const char* text_end = nullptr, float letter_spacing = 0.0f,
+                  float scale = 1.0f);
 
     // Appends another list's geometry after ours (commands are re-based).
     void append(const DrawList& other);
