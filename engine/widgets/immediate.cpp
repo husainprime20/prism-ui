@@ -119,6 +119,7 @@ void Context::begin_frame(const FrameParams& params) {
     root.rect = draw_.clip_rect();
     root.body = root.rect;
     root.cursor = {0.0f, 0.0f};
+    root.line_x = theme_.window_padding_x;
     root.content_min = root.cursor;
     root.content_max = root.cursor;
     panel_stack_.push_back(root);
@@ -165,7 +166,10 @@ float Context::content_width() const {
 
 Rect Context::row_rect(float height) const {
     const PanelFrame& p = panel_stack_.back();
-    return {p.body.x + theme_.window_padding_x, p.cursor.y, content_width(), height};
+    // Honors set_cursor(): the row starts at the cursor and spans to the
+    // content's right edge (in normal flow the cursor sits at the padding).
+    const float right_edge = p.body.x + p.body.width - theme_.window_padding_x;
+    return {p.cursor.x, p.cursor.y, std::max(0.0f, right_edge - p.cursor.x), height};
 }
 
 void Context::advance_after_item(const Rect& rect) {
@@ -174,7 +178,7 @@ void Context::advance_after_item(const Rect& rect) {
     last_item_rect_ = rect;
     p.content_max.x = std::max(p.content_max.x, rect.x + rect.width);
     p.content_max.y = std::max(p.content_max.y, rect.y + rect.height);
-    p.cursor.x = p.body.x + theme_.window_padding_x;
+    p.cursor.x = p.line_x;
     p.cursor.y = rect.y + rect.height + theme_.item_spacing_y;
 }
 
@@ -314,6 +318,7 @@ bool Context::begin_panel(const char* title) {
                       rect.height - theme_.title_bar_height - 1.0f};
     frame.cursor = {frame.body.x + theme_.window_padding_x,
                     frame.body.y + theme_.window_padding_y};
+    frame.line_x = frame.cursor.x;
     frame.content_min = frame.cursor;
     frame.content_max = frame.cursor;
     panel_stack_.push_back(frame);
@@ -574,9 +579,10 @@ bool Context::begin_scroll(const char* str_id, float height) {
     PanelFrame& panel = panel_stack_.back();
     const uint32_t id = item_id(str_id);
     ScrollState& st = scrolls_[id];
-    const float w = content_width();
-    const Rect view{panel.body.x + theme_.window_padding_x, panel.cursor.y, w,
-                    std::max(40.0f, height)};
+    const float right_edge =
+        panel.body.x + panel.body.width - theme_.window_padding_x;
+    const float w = std::max(40.0f, right_edge - panel.cursor.x);
+    const Rect view{panel.cursor.x, panel.cursor.y, w, std::max(40.0f, height)};
     st.view_h = view.height;
 
     // Wheel over the view adjusts the target; offset follows with smoothing.
@@ -603,10 +609,12 @@ bool Context::begin_scroll(const char* str_id, float height) {
     ScrollFrame frame;
     frame.id = id;
     frame.saved_cursor = panel.cursor;
+    frame.saved_line_x = panel.line_x;
     frame.view = view;
     scroll_stack_.push_back(frame);
     panel.cursor = {view.x + theme_.window_padding_x * 0.5f,
                     view.y + 6.0f - st.offset};
+    panel.line_x = panel.cursor.x;
     return true;
 }
 
@@ -638,6 +646,7 @@ void Context::end_scroll() {
     }
 
     panel.cursor = frame.saved_cursor;
+    panel.line_x = frame.saved_line_x;
     Rect done{frame.view.x, frame.view.y, frame.view.width, frame.view.height};
     advance_after_item(done);
 }
@@ -1003,6 +1012,7 @@ bool Context::begin_modal(const char* title) {
     p.cursor = {p.body.x, p.body.y + 10.0f};
     p.content_min = p.cursor;
     p.content_max = p.cursor;
+    p.line_x = p.cursor.x;
     p.is_root = true; // no panel chrome; card is already painted
     panel_stack_.push_back(p);
     return true;
@@ -1047,9 +1057,11 @@ void Context::ring_gauge(float fraction, float size, const char* caption,
     advance_after_item(rect);
 }
 
-void Context::metric(const char* label, const char* value, const char* unit) {
+void Context::metric(const char* label, const char* value, const char* unit,
+                     float width) {
     PanelFrame& panel = panel_stack_.back();
-    const float w = (content_width() - theme_.item_spacing_x) * 0.5f;
+    const float w = width > 0.0f ? width
+                                 : (content_width() - theme_.item_spacing_x) * 0.5f;
     const Rect rect{panel.cursor.x, panel.cursor.y, std::max(120.0f, w), 72.0f};
     const uint32_t id = item_id(label);
     const Interaction ix = interact(id, rect);
@@ -1130,6 +1142,49 @@ void Context::text_wrapped(const char* text, float wrap_width) {
     }
     const Rect rect{panel.cursor.x, panel.cursor.y, wrap, y - panel.cursor.y};
     advance_after_item(rect);
+}
+
+// ------------------------------------------------- v3: layout & canvas ---
+
+void Context::set_cursor(Vec2 pos) {
+    PanelFrame& p = panel_stack_.back();
+    if (pos.y != p.cursor.y) {
+        p.line_x = pos.x; // new line: remember its column start
+    }
+    p.cursor = pos;
+}
+
+Vec2 Context::get_cursor() const {
+    return panel_stack_.back().cursor;
+}
+
+void Context::dummy(Vec2 size) {
+    PanelFrame& panel = panel_stack_.back();
+    const Rect rect{panel.cursor.x, panel.cursor.y, std::max(0.0f, size.x),
+                    std::max(0.0f, size.y)};
+    advance_after_item(rect);
+}
+
+void Context::canvas_rect_filled(const Rect& rect, Color color, float rounding) {
+    draw_.add_rect_filled(rect, color, rounding);
+}
+
+void Context::canvas_rect(const Rect& rect, Color color, float rounding, float thickness) {
+    draw_.add_rect(rect, color, rounding, thickness);
+}
+
+void Context::canvas_line(Vec2 a, Vec2 b, Color color, float thickness) {
+    draw_.add_line(a, b, color, thickness);
+}
+
+void Context::canvas_text(Vec2 pos, const char* text, Color color) {
+    if (text) {
+        draw_.add_text(*font_, pos, color, text);
+    }
+}
+
+void Context::canvas_circle_filled(Vec2 center, float radius, Color color) {
+    draw_.add_circle_filled(center, radius, color);
 }
 
 // ------------------------------------------------------------- output ----

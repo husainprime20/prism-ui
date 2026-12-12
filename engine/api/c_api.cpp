@@ -434,9 +434,9 @@ void prism_ring_gauge(prism_context* ctx, float fraction, float size, const char
 }
 
 void prism_metric(prism_context* ctx, const char* label, const char* value,
-                  const char* unit) {
+                  const char* unit, float width) {
     if (ctx) {
-        ctx->impl->metric(label, value, unit);
+        ctx->impl->metric(label, value, unit, width);
     }
 }
 
@@ -455,6 +455,69 @@ void prism_micro(prism_context* ctx, const char* text) {
 void prism_text_wrapped(prism_context* ctx, const char* text, float wrap_width) {
     if (ctx) {
         ctx->impl->text_wrapped(text, wrap_width);
+    }
+}
+
+void prism_set_cursor(prism_context* ctx, float x, float y) {
+    if (ctx) {
+        ctx->impl->set_cursor({x, y});
+    }
+}
+
+void prism_get_cursor(const prism_context* ctx, float* out_x, float* out_y) {
+    const prism::Vec2 c = ctx ? ctx->impl->get_cursor() : prism::Vec2{};
+    if (out_x) {
+        *out_x = c.x;
+    }
+    if (out_y) {
+        *out_y = c.y;
+    }
+}
+
+void prism_dummy(prism_context* ctx, float width, float height) {
+    if (ctx) {
+        ctx->impl->dummy({width, height});
+    }
+}
+
+void prism_canvas_rect_filled(prism_context* ctx, prism_rect rect, prism_color color,
+                              float rounding) {
+    if (ctx) {
+        ctx->impl->canvas_rect_filled(prism::Rect{rect.x, rect.y, rect.width, rect.height},
+                                      prism::Color{color.r, color.g, color.b, color.a}, rounding);
+    }
+}
+
+void prism_canvas_rect(prism_context* ctx, prism_rect rect, prism_color color,
+                       float rounding, float thickness) {
+    if (ctx) {
+        ctx->impl->canvas_rect(prism::Rect{rect.x, rect.y, rect.width, rect.height},
+                               prism::Color{color.r, color.g, color.b, color.a}, rounding,
+                               thickness);
+    }
+}
+
+void prism_canvas_line(prism_context* ctx, float x0, float y0, float x1, float y1,
+                       prism_color color, float thickness) {
+    if (ctx) {
+        ctx->impl->canvas_line({x0, y0}, {x1, y1},
+                               prism::Color{color.r, color.g, color.b, color.a}, thickness);
+    }
+}
+
+void prism_canvas_text(prism_context* ctx, float x, float y, const char* text,
+                       prism_color color) {
+    if (ctx) {
+        ctx->impl->canvas_text({x, y}, text,
+                               prism::Color{color.r, color.g, color.b, color.a});
+    }
+}
+
+void prism_canvas_circle_filled(prism_context* ctx, float x, float y, float radius,
+                                prism_color color) {
+    if (ctx) {
+        ctx->impl->canvas_circle_filled({x, y}, radius,
+                                        prism::Color{color.r, color.g, color.b, color.a});
     }
 }
 

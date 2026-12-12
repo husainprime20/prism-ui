@@ -103,12 +103,27 @@ public:
                    float height = 28.0f);
     void ring_gauge(float fraction, float size = 64.0f, const char* caption = nullptr,
                     const char* value_text = nullptr);
-    void metric(const char* label, const char* value, const char* unit);
+    void metric(const char* label, const char* value, const char* unit,
+                float width = 0.0f);
 
     // --- v3: typography ---
     void heading(const char* text);
     void micro(const char* text); // tracked small caps
     void text_wrapped(const char* text, float wrap_width = 0.0f);
+
+    // --- v3: layout & canvas ---
+    // Absolute cursor placement inside the current panel body (app chrome,
+    // fixed sidebars, custom grids).  `dummy` advances past reserved space.
+    void set_cursor(Vec2 pos);
+    Vec2 get_cursor() const;
+    void dummy(Vec2 size);
+    // Raw drawing at absolute display coordinates (custom app surfaces).
+    void canvas_rect_filled(const Rect& rect, Color color, float rounding = 0.0f);
+    void canvas_rect(const Rect& rect, Color color, float rounding = 0.0f,
+                     float thickness = 1.0f);
+    void canvas_line(Vec2 a, Vec2 b, Color color, float thickness = 1.0f);
+    void canvas_text(Vec2 pos, const char* text, Color color);
+    void canvas_circle_filled(Vec2 center, float radius, Color color);
 
     // --- item queries (valid after a widget call) ---
     Rect last_item_rect() const { return last_item_rect_; }
@@ -136,6 +151,7 @@ private:
         Vec2 content_max{};
         Rect last_item{};
         bool is_root = false;
+        float line_x = 0.0f; // x where the current line began (set_cursor aware)
     };
     struct TextEditState {
         size_t caret = 0;
@@ -202,6 +218,7 @@ private:
     struct ScrollFrame {
         uint32_t id = 0;
         Vec2 saved_cursor{};
+        float saved_line_x = 0.0f;
         Rect view{};
     };
     struct TabState {

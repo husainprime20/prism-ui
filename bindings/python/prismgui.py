@@ -389,10 +389,18 @@ _bind("prism_modal_begin", c_int32, [c_void_p, c_char_p])
 _bind("prism_modal_end", None, [c_void_p])
 _bind("prism_sparkline", None, [c_void_p, POINTER(c_float), c_int32, c_float, c_float])
 _bind("prism_ring_gauge", None, [c_void_p, c_float, c_float, c_char_p, c_char_p])
-_bind("prism_metric", None, [c_void_p, c_char_p, c_char_p, c_char_p])
+_bind("prism_metric", None, [c_void_p, c_char_p, c_char_p, c_char_p, c_float])
 _bind("prism_heading", None, [c_void_p, c_char_p])
 _bind("prism_micro", None, [c_void_p, c_char_p])
 _bind("prism_text_wrapped", None, [c_void_p, c_char_p, c_float])
+_bind("prism_set_cursor", None, [c_void_p, c_float, c_float])
+_bind("prism_get_cursor", None, [c_void_p, POINTER(c_float), POINTER(c_float)])
+_bind("prism_dummy", None, [c_void_p, c_float, c_float])
+_bind("prism_canvas_rect_filled", None, [c_void_p, Rect, Color, c_float])
+_bind("prism_canvas_rect", None, [c_void_p, Rect, Color, c_float, c_float])
+_bind("prism_canvas_line", None, [c_void_p, c_float, c_float, c_float, c_float, Color, c_float])
+_bind("prism_canvas_text", None, [c_void_p, c_float, c_float, c_char_p, Color])
+_bind("prism_canvas_circle_filled", None, [c_void_p, c_float, c_float, c_float, Color])
 _bind("prism_get_item_rect", Rect, [c_void_p])
 _bind("prism_is_item_hovered", c_int32, [c_void_p])
 _bind("prism_is_item_active", c_int32, [c_void_p])
@@ -653,9 +661,13 @@ class Context:
         _lib.prism_ring_gauge(self._handle, fraction, size,
                               caption.encode("utf-8"), value_text.encode("utf-8"))
 
-    def metric(self, label: str, value: str, unit: str = "") -> None:
+    def metric(self, label: str, value: str, unit: str = "", width: float = 0.0) -> None:
         _lib.prism_metric(self._handle, label.encode("utf-8"),
-                          value.encode("utf-8"), unit.encode("utf-8"))
+                          value.encode("utf-8"), unit.encode("utf-8"), width)
+
+    def button_sized(self, label: str, width: float, height: float = 0.0) -> bool:
+        return bool(_lib.prism_button_sized(self._handle, label.encode("utf-8"),
+                                            width, height))
 
     # --- v3: typography ---
     def heading(self, text: str) -> None:
@@ -666,6 +678,36 @@ class Context:
 
     def text_wrapped(self, text: str, wrap_width: float = 0.0) -> None:
         _lib.prism_text_wrapped(self._handle, text.encode("utf-8"), wrap_width)
+
+    # --- v3: layout & canvas ---
+    def set_cursor(self, x: float, y: float) -> None:
+        _lib.prism_set_cursor(self._handle, x, y)
+
+    def get_cursor(self):
+        x, y = c_float(), c_float()
+        _lib.prism_get_cursor(self._handle, ctypes.byref(x), ctypes.byref(y))
+        return (x.value, y.value)
+
+    def dummy(self, width: float, height: float) -> None:
+        _lib.prism_dummy(self._handle, width, height)
+
+    def rect_filled(self, x: float, y: float, w: float, h: float,
+                    color: Color, rounding: float = 0.0) -> None:
+        _lib.prism_canvas_rect_filled(self._handle, Rect(x, y, w, h), color, rounding)
+
+    def rect_border(self, x: float, y: float, w: float, h: float, color: Color,
+                    rounding: float = 0.0, thickness: float = 1.0) -> None:
+        _lib.prism_canvas_rect(self._handle, Rect(x, y, w, h), color, rounding, thickness)
+
+    def line(self, x0: float, y0: float, x1: float, y1: float,
+             color: Color, thickness: float = 1.0) -> None:
+        _lib.prism_canvas_line(self._handle, x0, y0, x1, y1, color, thickness)
+
+    def canvas_text(self, x: float, y: float, text: str, color: Color) -> None:
+        _lib.prism_canvas_text(self._handle, x, y, text.encode("utf-8"), color)
+
+    def circle_filled(self, x: float, y: float, radius: float, color: Color) -> None:
+        _lib.prism_canvas_circle_filled(self._handle, x, y, radius, color)
 
     # --- output ---
     def draw_data(self) -> DrawData:

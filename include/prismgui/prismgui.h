@@ -374,13 +374,35 @@ PRISM_API void prism_sparkline(prism_context *ctx, const float *values, int32_t 
  *  below it. */
 PRISM_API void prism_ring_gauge(prism_context *ctx, float fraction, float size,
                                 const char *caption, const char *value_text);
-/** Metric card (label / big value / unit). */
+/** Metric card (label / big value / unit).  `width` 0 = half content width. */
 PRISM_API void prism_metric(prism_context *ctx, const char *label, const char *value,
-                            const char *unit);
+                            const char *unit, float width);
 PRISM_API void prism_heading(prism_context *ctx, const char *text);
 /** Tracked small caps (letter-spaced uppercase). */
 PRISM_API void prism_micro(prism_context *ctx, const char *text);
 PRISM_API void prism_text_wrapped(prism_context *ctx, const char *text, float wrap_width);
+
+/* ------------------------------------------------------------------ */
+/* v3: layout & canvas                                                 */
+/* ------------------------------------------------------------------ */
+
+/** Absolute cursor placement inside the current panel body. */
+PRISM_API void prism_set_cursor(prism_context *ctx, float x, float y);
+PRISM_API void prism_get_cursor(const prism_context *ctx, float *out_x, float *out_y);
+/** Reserves `width` x `height` of layout space. */
+PRISM_API void prism_dummy(prism_context *ctx, float width, float height);
+/** Raw drawing at absolute display coordinates (app chrome, custom
+ *  surfaces).  Colors are straight-alpha RGBA floats in [0,1]. */
+PRISM_API void prism_canvas_rect_filled(prism_context *ctx, prism_rect rect,
+                                        prism_color color, float rounding);
+PRISM_API void prism_canvas_rect(prism_context *ctx, prism_rect rect, prism_color color,
+                                 float rounding, float thickness);
+PRISM_API void prism_canvas_line(prism_context *ctx, float x0, float y0, float x1,
+                                 float y1, prism_color color, float thickness);
+PRISM_API void prism_canvas_text(prism_context *ctx, float x, float y, const char *text,
+                                 prism_color color);
+PRISM_API void prism_canvas_circle_filled(prism_context *ctx, float x, float y,
+                                          float radius, prism_color color);
 
 /** Rectangle of the last submitted item (valid after any widget call). */
 PRISM_API prism_rect prism_get_item_rect(const prism_context *ctx);
