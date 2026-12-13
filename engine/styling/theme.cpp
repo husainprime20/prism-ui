@@ -323,11 +323,188 @@ Theme make_nord() {
     return t;
 }
 
+// Emerald: deep green surfaces, mint accent.
+Theme make_emerald() {
+    Theme t{};
+    t.window_bg = Color::rgba8(10, 22, 18);
+    t.panel_bg = Color::rgba8(14, 30, 24);
+    t.title_bg = Color::rgba8(18, 38, 31);
+    t.title_bg_active = Color::rgba8(23, 47, 38);
+    t.border = Color::rgba8(255, 255, 255, 18);
+    t.shadow = Color::rgba8(0, 0, 0, 110);
+    t.text = Color::rgba8(232, 242, 237);
+    t.text_dim = Color::rgba8(150, 172, 161);
+    t.text_disabled = Color::rgba8(102, 122, 112);
+    t.accent = Color::rgba8(52, 211, 153);
+    t.accent_hover = Color::rgba8(82, 226, 176);
+    t.accent_active = Color::rgba8(38, 180, 130);
+    t.button = Color::rgba8(24, 48, 39);
+    t.button_hovered = Color::rgba8(31, 60, 49);
+    t.button_active = Color::rgba8(20, 40, 33);
+    t.button_text = t.text;
+    t.frame_bg = Color::rgba8(20, 42, 34);
+    t.frame_bg_hovered = Color::rgba8(27, 53, 43);
+    t.frame_bg_active = Color::rgba8(34, 64, 52);
+    t.check_mark = Color::rgba8(255, 255, 255);
+    t.slider_track = Color::rgba8(31, 60, 49);
+    t.slider_fill = t.accent;
+    t.input_bg = Color::rgba8(12, 26, 21);
+    t.input_border = Color::rgba8(255, 255, 255, 22);
+    t.input_text = t.text;
+    t.caret = t.accent;
+    t.separator = Color::rgba8(255, 255, 255, 18);
+    t.progress_fill = t.accent;
+
+    t.panel_bg_top = Color::rgba8(21, 45, 37);
+    t.button_top = Color::rgba8(33, 63, 51);
+    t.accent_top = Color::rgba8(96, 232, 182);
+    t.title_accent = t.accent;
+    t.border_highlight = Color::rgba8(255, 255, 255, 12);
+    t.slider_grab = Color::rgba8(235, 245, 240);
+    t.slider_grab_border = Color::rgba8(255, 255, 255, 40);
+
+    t.card_bg = Color::rgba8(14, 30, 24);
+    t.card_bg_top = Color::rgba8(20, 42, 34);
+    t.card_border = Color::rgba8(255, 255, 255, 16);
+    t.toggle_track = Color::rgba8(255, 255, 255, 28);
+    t.toggle_track_on = t.accent;
+    t.toggle_knob = Color::rgba8(240, 250, 245);
+    t.danger = Color::rgba8(239, 84, 84);
+    t.danger_top = Color::rgba8(246, 106, 106);
+    t.danger_hover = Color::rgba8(243, 96, 96);
+    t.success = Color::rgba8(74, 222, 128);
+    t.warning = Color::rgba8(250, 204, 88);
+    t.shadow_color = Color::rgba8(0, 0, 0, 95);
+    t.glow = Color::rgba8(52, 211, 153, 70);
+
+    fill_metrics(t);
+    return t;
+}
+
+// Ember: warm dark brown-orange, flame accent.
+Theme make_ember() {
+    Theme t{};
+    t.window_bg = Color::rgba8(24, 16, 12);
+    t.panel_bg = Color::rgba8(33, 22, 16);
+    t.title_bg = Color::rgba8(42, 28, 20);
+    t.title_bg_active = Color::rgba8(52, 35, 25);
+    t.border = Color::rgba8(255, 255, 255, 16);
+    t.shadow = Color::rgba8(0, 0, 0, 115);
+    t.text = Color::rgba8(247, 238, 230);
+    t.text_dim = Color::rgba8(186, 165, 148);
+    t.text_disabled = Color::rgba8(128, 111, 98);
+    t.accent = Color::rgba8(251, 146, 60);
+    t.accent_hover = Color::rgba8(253, 168, 92);
+    t.accent_active = Color::rgba8(230, 122, 40);
+    t.button = Color::rgba8(48, 32, 23);
+    t.button_hovered = Color::rgba8(61, 41, 29);
+    t.button_active = Color::rgba8(40, 27, 19);
+    t.button_text = t.text;
+    t.frame_bg = Color::rgba8(42, 28, 20);
+    t.frame_bg_hovered = Color::rgba8(53, 36, 25);
+    t.frame_bg_active = Color::rgba8(64, 44, 30);
+    t.check_mark = Color::rgba8(255, 255, 255);
+    t.slider_track = Color::rgba8(61, 41, 29);
+    t.slider_fill = t.accent;
+    t.input_bg = Color::rgba8(28, 19, 13);
+    t.input_border = Color::rgba8(255, 255, 255, 22);
+    t.input_text = t.text;
+    t.caret = t.accent;
+    t.separator = Color::rgba8(255, 255, 255, 16);
+    t.progress_fill = t.accent;
+
+    t.panel_bg_top = Color::rgba8(40, 27, 19);
+    t.button_top = Color::rgba8(61, 41, 29);
+    t.accent_top = Color::rgba8(254, 178, 102);
+    t.title_accent = t.accent;
+    t.border_highlight = Color::rgba8(255, 255, 255, 10);
+    t.slider_grab = Color::rgba8(252, 242, 232);
+    t.slider_grab_border = Color::rgba8(255, 255, 255, 36);
+
+    t.card_bg = Color::rgba8(33, 22, 16);
+    t.card_bg_top = Color::rgba8(42, 28, 20);
+    t.card_border = Color::rgba8(255, 255, 255, 14);
+    t.toggle_track = Color::rgba8(255, 255, 255, 26);
+    t.toggle_track_on = t.accent;
+    t.toggle_knob = Color::rgba8(252, 244, 236);
+    t.danger = Color::rgba8(248, 82, 82);
+    t.danger_top = Color::rgba8(252, 104, 104);
+    t.danger_hover = Color::rgba8(250, 94, 94);
+    t.success = Color::rgba8(122, 206, 106);
+    t.warning = Color::rgba8(252, 192, 84);
+    t.shadow_color = Color::rgba8(0, 0, 0, 100);
+    t.glow = Color::rgba8(251, 146, 60, 75);
+
+    fill_metrics(t);
+    return t;
+}
+
+// Violet: purple-tinted dark, orchid accent.
+Theme make_violet() {
+    Theme t{};
+    t.window_bg = Color::rgba8(20, 14, 32);
+    t.panel_bg = Color::rgba8(28, 20, 44);
+    t.title_bg = Color::rgba8(36, 26, 56);
+    t.title_bg_active = Color::rgba8(45, 33, 70);
+    t.border = Color::rgba8(255, 255, 255, 18);
+    t.shadow = Color::rgba8(0, 0, 0, 115);
+    t.text = Color::rgba8(240, 234, 250);
+    t.text_dim = Color::rgba8(168, 156, 192);
+    t.text_disabled = Color::rgba8(114, 104, 136);
+    t.accent = Color::rgba8(167, 122, 255);
+    t.accent_hover = Color::rgba8(188, 150, 255);
+    t.accent_active = Color::rgba8(143, 98, 235);
+    t.button = Color::rgba8(40, 29, 63);
+    t.button_hovered = Color::rgba8(51, 37, 80);
+    t.button_active = Color::rgba8(33, 24, 52);
+    t.button_text = t.text;
+    t.frame_bg = Color::rgba8(36, 26, 56);
+    t.frame_bg_hovered = Color::rgba8(46, 34, 71);
+    t.frame_bg_active = Color::rgba8(56, 42, 86);
+    t.check_mark = Color::rgba8(255, 255, 255);
+    t.slider_track = Color::rgba8(51, 37, 80);
+    t.slider_fill = t.accent;
+    t.input_bg = Color::rgba8(24, 17, 38);
+    t.input_border = Color::rgba8(255, 255, 255, 22);
+    t.input_text = t.text;
+    t.caret = t.accent;
+    t.separator = Color::rgba8(255, 255, 255, 18);
+    t.progress_fill = t.accent;
+
+    t.panel_bg_top = Color::rgba8(36, 26, 56);
+    t.button_top = Color::rgba8(51, 37, 80);
+    t.accent_top = Color::rgba8(196, 166, 255);
+    t.title_accent = t.accent;
+    t.border_highlight = Color::rgba8(255, 255, 255, 12);
+    t.slider_grab = Color::rgba8(243, 238, 252);
+    t.slider_grab_border = Color::rgba8(255, 255, 255, 40);
+
+    t.card_bg = Color::rgba8(28, 20, 44);
+    t.card_bg_top = Color::rgba8(37, 27, 58);
+    t.card_border = Color::rgba8(255, 255, 255, 16);
+    t.toggle_track = Color::rgba8(255, 255, 255, 28);
+    t.toggle_track_on = t.accent;
+    t.toggle_knob = Color::rgba8(246, 242, 253);
+    t.danger = Color::rgba8(244, 88, 122);
+    t.danger_top = Color::rgba8(249, 110, 142);
+    t.danger_hover = Color::rgba8(247, 100, 132);
+    t.success = Color::rgba8(96, 214, 158);
+    t.warning = Color::rgba8(246, 190, 92);
+    t.shadow_color = Color::rgba8(0, 0, 0, 100);
+    t.glow = Color::rgba8(167, 122, 255, 75);
+
+    fill_metrics(t);
+    return t;
+}
+
 const Theme kDark = make_dark();
 const Theme kLight = make_light();
 const Theme kVoid = make_void();
 const Theme kDracula = make_dracula();
 const Theme kNord = make_nord();
+const Theme kEmerald = make_emerald();
+const Theme kEmber = make_ember();
+const Theme kViolet = make_violet();
 
 } // namespace
 
@@ -343,6 +520,9 @@ const Theme& theme_by_name(const char* name) {
         if (std::strcmp(name, "void") == 0) return kVoid;
         if (std::strcmp(name, "dracula") == 0) return kDracula;
         if (std::strcmp(name, "nord") == 0) return kNord;
+        if (std::strcmp(name, "emerald") == 0) return kEmerald;
+        if (std::strcmp(name, "ember") == 0) return kEmber;
+        if (std::strcmp(name, "violet") == 0) return kViolet;
     }
     return kDark;
 }

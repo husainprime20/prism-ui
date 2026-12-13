@@ -461,6 +461,27 @@ PRISM_API void prism_theme_set_color(prism_context *ctx, const char *name,
                                      prism_color color);
 PRISM_API void prism_theme_set_float(prism_context *ctx, const char *name, float value);
 
+/* --- v5: menus, trees, tables ---------------------------------------- */
+PRISM_API void prism_indent(prism_context *ctx, float width);
+PRISM_API void prism_unindent(prism_context *ctx, float width);
+/** Tree node; `open` receives the new state.  Returns visible (draw
+ *  children while true, then call prism_tree_pop). */
+PRISM_API int32_t prism_tree_node(prism_context *ctx, const char *label, int32_t *open);
+PRISM_API void prism_tree_pop(prism_context *ctx);
+PRISM_API int32_t prism_menu_bar_begin(prism_context *ctx);
+PRISM_API void prism_menu_bar_end(prism_context *ctx);
+/** Returns nonzero while the dropdown is open (draw items, then menu_end). */
+PRISM_API int32_t prism_menu_begin(prism_context *ctx, const char *label);
+/** Returns nonzero when the item is clicked (menu closes automatically). */
+PRISM_API int32_t prism_menu_item(prism_context *ctx, const char *label,
+                                  const char *shortcut, int32_t selected);
+PRISM_API void prism_menu_end(prism_context *ctx);
+PRISM_API int32_t prism_table_begin(prism_context *ctx, const char *str_id,
+                                    const char *const *headers, int32_t columns);
+PRISM_API int32_t prism_table_next_row(prism_context *ctx);
+PRISM_API int32_t prism_table_next_column(prism_context *ctx);
+PRISM_API void prism_table_end(prism_context *ctx);
+
 /* --- post effects (screen-space shader pass) -------------------------- */
 /** name: "none" | "scanlines" | "vignette" | "noise" | "crt".  strength 0..1. */
 PRISM_API void prism_set_post_effect(prism_context *ctx, const char *name,

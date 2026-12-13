@@ -78,21 +78,43 @@ inline void blend_pixel(uint8_t* dst, const float src[4], float coverage) {
 }
 
 // Per-command accumulation buffer: 4 RGBA8 sample slots per pixel + bitmask.
+// Tracks the exact written ("dirty") bounds so reset and composite only
+// touch pixels a stamp actually wrote — scanning the full scissor per
+// command was the dominant cost on thin triangle soup (rounded corners).
 struct AccumBuffer {
     std::vector<uint32_t> slots; // 4 per pixel, packed 0xRRGGBBAA
     std::vector<uint8_t> mask;   // bit i = sample i set
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0; // inclusive-exclusive pixel bounds
+    // Written bounds of the current command (absolute pixels).
+    int dx0 = 0, dy0 = 0, dx1 = 0, dy1 = 0;
 
     void reset(int bx0, int by0, int bx1, int by1) {
+        // Clear only what the previous command wrote (old coordinate frame).
+        if (dx1 > dx0 && dy1 > dy0 && !mask.empty()) {
+            const int w = x1 - x0;
+            const int cx0 = std::max(dx0, x0), cx1 = std::min(dx1, x1);
+            const int cy0 = std::max(dy0, y0), cy1 = std::min(dy1, y1);
+            for (int py = cy0; py < cy1; ++py) {
+                uint8_t* row = mask.data() + size_t(py - y0) * size_t(w);
+                std::memset(row + size_t(cx0 - x0), 0, size_t(cx1 - cx0));
+            }
+        }
         x0 = bx0; y0 = by0; x1 = bx1; y1 = by1;
         const size_t pixels = size_t(std::max(0, x1 - x0)) * size_t(std::max(0, y1 - y0));
         if (slots.size() < pixels * 4) {
             slots.assign(pixels * 4, 0);
-        }
-        if (mask.size() < pixels) {
+            mask.assign(pixels, 0);
+        } else if (mask.size() < pixels) {
             mask.assign(pixels, 0);
         }
-        std::memset(mask.data(), 0, pixels);
+        dx0 = x1; dy0 = y1; dx1 = x0; dy1 = y0; // empty
+    }
+
+    void touch(int px, int py) {
+        if (px < dx0) dx0 = px;
+        if (px + 1 > dx1) dx1 = px + 1;
+        if (py < dy0) dy0 = py;
+        if (py + 1 > dy1) dy1 = py + 1;
     }
 };
 
@@ -182,15 +204,60 @@ void stamp_triangle(const r::Vertex& v0, const r::Vertex& v1, const r::Vertex& v
     const float tol1 = 0.5f * (std::fabs(dw1x) + std::fabs(dw1y));
     const float tol2 = tol0 + tol1;
 
+    // Per-row span culling: if the center barycentric is more than tol past
+    // an edge, every sample of that pixel is outside and the pixel writes
+    // nothing.  The x-range where no edge test can fail is an interval
+    // (each test is linear in x) - iterate only that, expanded by 1px for
+    // FP slack.  This is what makes thin triangle soup (rounded-corner
+    // fans) cheap: the loop visits covered pixels, not the bounding box.
+    auto row_span = [&](float w0c0, float w1c0, int& lo, int& hi) {
+        float l = float(px_begin);
+        float r = float(px_end);
+        auto cut = [&](float w, float dw, float tol) {
+            if (std::fabs(dw) < 1e-12f) {
+                if (w + tol < 0.0f) {
+                    l = r; // no x satisfies this edge
+                }
+                return;
+            }
+            const float bound = float(px_begin) + (-tol - w) / dw;
+            if (dw > 0.0f) {
+                if (bound > l) l = bound;
+            } else {
+                if (bound < r) r = bound;
+            }
+        };
+        cut(w0c0, dw0x, tol0);
+        cut(w1c0, dw1x, tol1);
+        cut(1.0f - w0c0 - w1c0, -(dw0x + dw1x), tol2);
+        lo = std::max(px_begin, int(std::floor(l)) - 1);
+        hi = std::min(px_end, int(std::ceil(r)) + 1);
+        if (lo > hi) {
+            lo = hi;
+        }
+    };
+
     for (int py = py_begin; py < py_end; ++py) {
         const size_t row = size_t(py - accum.y0) * size_t(accum.x1 - accum.x0);
+        int sx0 = px_begin, sx1 = px_end;
+        row_span(w0c_row, w1c_row, sx0, sx1);
+        if (sx0 >= sx1) {
+            for (int s = 0; s < 4; ++s) {
+                w0_row[s] += dw0y;
+                w1_row[s] += dw1y;
+            }
+            w0c_row += dw0y;
+            w1c_row += dw1y;
+            continue;
+        }
         float w0s[4], w1s[4];
         for (int s = 0; s < 4; ++s) {
-            w0s[s] = w0_row[s];
-            w1s[s] = w1_row[s];
+            w0s[s] = w0_row[s] + float(sx0 - px_begin) * dw0x;
+            w1s[s] = w1_row[s] + float(sx0 - px_begin) * dw1x;
         }
-        float w0c = w0c_row, w1c = w1c_row;
-        for (int px = px_begin; px < px_end; ++px) {
+        float w0c = w0c_row + float(sx0 - px_begin) * dw0x;
+        float w1c = w1c_row + float(sx0 - px_begin) * dw1x;
+        for (int px = sx0; px < sx1; ++px) {
             const size_t pixel_index = row + size_t(px - accum.x0);
             const float w2c = 1.0f - w0c - w1c;
             if (w0c - tol0 >= 0.0f && w1c - tol1 >= 0.0f && w2c - tol2 >= 0.0f) {
@@ -201,7 +268,9 @@ void stamp_triangle(const r::Vertex& v0, const r::Vertex& v1, const r::Vertex& v
                 accum.slots[pixel_index * 4 + 2] = packed;
                 accum.slots[pixel_index * 4 + 3] = packed;
                 accum.mask[pixel_index] = uint8_t(accum.mask[pixel_index] | 0x0Fu);
+                accum.touch(px, py);
             } else {
+                uint8_t hit = 0;
                 for (int s = 0; s < 4; ++s) {
                     const float w0 = w0s[s];
                     const float w1 = w1s[s];
@@ -209,9 +278,12 @@ void stamp_triangle(const r::Vertex& v0, const r::Vertex& v1, const r::Vertex& v
                     if (w0 >= 0.0f && w1 >= 0.0f && w2 >= 0.0f) {
                         accum.slots[pixel_index * 4 + size_t(s)] =
                             uniform ? uniform_packed : shade(w0, w1, w2);
-                        accum.mask[pixel_index] =
-                            uint8_t(accum.mask[pixel_index] | (1u << s));
+                        hit |= uint8_t(1u << s);
                     }
+                }
+                if (hit) {
+                    accum.mask[pixel_index] = uint8_t(accum.mask[pixel_index] | hit);
+                    accum.touch(px, py);
                 }
             }
             for (int s = 0; s < 4; ++s) {
@@ -232,10 +304,16 @@ void stamp_triangle(const r::Vertex& v0, const r::Vertex& v1, const r::Vertex& v
 
 void composite(const AccumBuffer& accum, const RenderTarget& target) {
     const int stride = target.stride > 0 ? target.stride : target.width * 4;
-    for (int py = accum.y0; py < accum.y1; ++py) {
+    // Composite only the written bounds (dirty tracking) - the rest of the
+    // scissor is known empty for this command.
+    const int cx0 = std::max(accum.dx0, accum.x0);
+    const int cx1 = std::min(accum.dx1, accum.x1);
+    const int cy0 = std::max(accum.dy0, accum.y0);
+    const int cy1 = std::min(accum.dy1, accum.y1);
+    for (int py = cy0; py < cy1; ++py) {
         uint8_t* row = target.rgba + size_t(py) * size_t(stride);
         const size_t acc_row = size_t(py - accum.y0) * size_t(accum.x1 - accum.x0);
-        for (int px = accum.x0; px < accum.x1; ++px) {
+        for (int px = cx0; px < cx1; ++px) {
             const size_t pixel_index = acc_row + size_t(px - accum.x0);
             const uint8_t m = accum.mask[pixel_index];
             if (!m) {

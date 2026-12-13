@@ -43,6 +43,8 @@ struct X11Api {
     Window (*XCreateWindow)(Display*, Window, int, int, unsigned int, unsigned int,
                             unsigned int, int, unsigned int, Visual*, unsigned long,
                             XSetWindowAttributes*) = nullptr;
+    Colormap (*XCreateColormap)(Display*, Window, Visual*, int) = nullptr;
+    int (*XFreeColormap)(Display*, Colormap) = nullptr;
     int (*XFree)(void*) = nullptr;
     int (*XDestroyWindow)(Display*, Window) = nullptr;
     int (*XMapWindow)(Display*, Window) = nullptr;
@@ -89,6 +91,8 @@ struct X11Api {
         sym(XDefaultDepth, "XDefaultDepth");
         sym(XCreateSimpleWindow, "XCreateSimpleWindow");
         sym(XCreateWindow, "XCreateWindow");
+        sym(XCreateColormap, "XCreateColormap");
+        sym(XFreeColormap, "XFreeColormap");
         sym(XFree, "XFree");
         sym(XDestroyWindow, "XDestroyWindow");
         sym(XMapWindow, "XMapWindow");
@@ -147,6 +151,9 @@ public:
             if (window_) {
                 api_->XDestroyWindow(display_, window_);
             }
+            if (colormap_) {
+                api_->XFreeColormap(display_, colormap_);
+            }
             api_->XCloseDisplay(display_);
         }
     }
@@ -199,11 +206,21 @@ public:
         height_ = config.height > 0 ? config.height : 800;
         Visual* default_visual = api_->XDefaultVisual(display_, screen);
         if (api_->XCreateWindow && visual_ != default_visual) {
+            // A window with a non-default visual MUST get a colormap created
+            // for that visual, otherwise XCreateWindow fails with BadMatch on
+            // most X servers (the classic GLX setup bug).
             XSetWindowAttributes swa{};
             swa.background_pixel = 0;
+            unsigned long mask = 0x2; // CWBackPixel
+            if (api_->XCreateColormap) {
+                colormap_ = api_->XCreateColormap(display_, root, visual_,
+                                                  0 /*AllocNone*/);
+                swa.colormap = colormap_;
+                mask |= 0x2000; // CWColormap
+            }
             window_ =
                 api_->XCreateWindow(display_, root, 64, 64, width_, height_, 0, depth_,
-                                    1 /*InputOutput*/, visual_, 0x2 /*CWBackPixel*/, &swa);
+                                    1 /*InputOutput*/, visual_, mask, &swa);
         } else {
             window_ =
                 api_->XCreateSimpleWindow(display_, root, 64, 64, width_, height_, 0, 0, 0);
@@ -387,6 +404,7 @@ private:
     GC gc_ = nullptr;
     Visual* visual_ = nullptr;
     int depth_ = 24;
+    Colormap colormap_ = 0;
     Atom wm_delete_window_ = 0;
     uint32_t width_ = 0;
     uint32_t height_ = 0;

@@ -128,6 +128,26 @@ public:
     // 0 normal, 1 primary (accent gradient), 2 danger, 3 success, 4 outline
     bool begin_card(const char* title, Vec2 size); // title "" = bare card
     void end_card();
+
+    // --- v5: menus, trees, tables ---
+    void indent(float width = 0.0f);
+    void unindent(float width = 0.0f);
+    // Tree node: returns true while open (draw children, then tree_pop).
+    bool tree_node(const char* label, bool* open);
+    void tree_pop();
+    // Menu bar (place at the top of a panel/root).  begin_menu returns true
+    // while its dropdown is open; draw menu_items between begin/end_menu.
+    bool begin_menu_bar();
+    void end_menu_bar();
+    bool begin_menu(const char* label);
+    bool menu_item(const char* label, const char* shortcut = nullptr,
+                   bool selected = false);
+    void end_menu();
+    // Table: equal-width columns with a header row and hairline grid.
+    bool begin_table(const char* str_id, const char* const* headers, int column_count);
+    bool table_next_row();
+    bool table_next_column();
+    void end_table();
     // Runtime theming — mutates this context's active Theme copy.
     void theme_set_color(const char* name, Color color);
     void theme_set_float(const char* name, float value);
@@ -300,6 +320,30 @@ private:
     std::string custom_shader_;
     const void* custom_spirv_ = nullptr;
     size_t custom_spirv_size_ = 0;
+    // v5: menu bar / tree / table state.
+    struct MenuBarFrame {
+        Rect bar_rect{};
+        float x_cursor = 0.0f;
+        uint32_t open_id = 0;
+        bool in_popup = false;
+        Vec2 popup_pos{};
+        float popup_w = 0.0f;
+    };
+    struct TableFrame {
+        uint32_t id = 0;
+        Rect rect{};
+        float col_w = 0.0f;
+        int columns = 0;
+        int col = 0;
+        int row = -1;
+        float row_y = 0.0f;
+        float header_h = 0.0f;
+    };
+    std::vector<MenuBarFrame> menu_stack_;
+    std::vector<int> tree_stack_; // saved line_x per open node
+    std::vector<TableFrame> table_stack_;
+    uint32_t menu_open_id_ = 0; // open dropdown (persists across frames)
+    Rect menu_popup_rect_{};    // bounds of the open dropdown
     std::unordered_map<uint32_t, ComboState> combos_;
     std::unordered_map<uint32_t, float> modal_heights_;
     std::vector<ToastItem> toasts_;
