@@ -11,7 +11,7 @@ cards and scaled display numerals.
 Usage:
     python void_optimizer.py --out DIR      headless PNG renders
     python void_optimizer.py --live         interactive native window
-    python void_optimizer.py --live --gpu gl    force OpenGL (or vk/software)
+    python void_optimizer.py --live --gpu dx11  force Direct3D 11 (or vk/gl/software)
 """
 
 import argparse
@@ -722,7 +722,8 @@ def main():
     ap.add_argument("--live", action="store_true", help="interactive native window")
     ap.add_argument("--out", default=".", help="PNG output directory (headless)")
     ap.add_argument("--gpu", default="auto",
-                    choices=["auto", "gl", "opengl", "vk", "vulkan", "software", "off"])
+                    choices=["auto", "gl", "opengl", "vk", "vulkan", "dx11", "d3d11",
+                             "software", "off"])
     args = ap.parse_args()
     if args.live:
         run_live(gpu=args.gpu)

@@ -61,6 +61,7 @@ set(PRISM_ENGINE_SOURCES
     engine/rendering/gpu_factory.cpp
     engine/rendering/gpu_gl.cpp
     engine/rendering/gpu_vk.cpp
+    engine/rendering/gpu_dx11.cpp
     engine/rendering/png.cpp
     engine/styling/theme.cpp
     engine/events/input.cpp
@@ -79,7 +80,7 @@ if(WIN32)
     # user32/gdi32: windowing + DIB presentation; opengl32: legacy WGL
     # entry points (wglCreateContext/MakeCurrent/GetProcAddress) for the
     # OpenGL backend — all ship with the Windows SDK.
-    set(PRISM_PLATFORM_LIBS user32 gdi32 opengl32)
+    set(PRISM_PLATFORM_LIBS user32 gdi32 opengl32 d3d11 dxgi d3dcompiler)
 elseif(UNIX)
     list(APPEND PRISM_ENGINE_SOURCES engine/platform/window_x11.cpp)
     set(PRISM_PLATFORM_LIBS "")

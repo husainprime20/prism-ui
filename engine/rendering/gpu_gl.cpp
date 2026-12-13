@@ -53,6 +53,7 @@ using GLbitfield = uint32_t;
 using GLfloat = float;
 using GLchar = char;
 using GLsizeiptr = ptrdiff_t;
+using GLintptr = ptrdiff_t;
 
 constexpr GLenum GL_TRIANGLES = 0x0004;
 constexpr GLenum GL_UNSIGNED_SHORT = 0x1403;
@@ -120,6 +121,7 @@ struct GL {
     void (*DeleteBuffers)(GLsizei, const GLuint*) = nullptr;
     void (*BindBuffer)(GLenum, GLuint) = nullptr;
     void (*BufferData)(GLenum, GLsizeiptr, const void*, GLenum) = nullptr;
+    void (*BufferSubData)(GLenum, GLintptr, GLsizeiptr, const void*) = nullptr;
     void (*GenVertexArrays)(GLsizei, GLuint*) = nullptr;
     void (*DeleteVertexArrays)(GLsizei, const GLuint*) = nullptr;
     void (*BindVertexArray)(GLuint) = nullptr;
@@ -136,6 +138,7 @@ struct GL {
     void (*GetProgramiv)(GLuint, GLenum, GLint*) = nullptr;
     void (*DeleteProgram)(GLuint) = nullptr;
     void (*UseProgram)(GLuint) = nullptr;
+    void (*Uniform4f)(GLint, float, float, float, float) = nullptr;
     GLint (*GetUniformLocation)(GLuint, const GLchar*) = nullptr;
     void (*Uniform1i)(GLint, GLint) = nullptr;
     void (*Uniform2f)(GLint, GLfloat, GLfloat) = nullptr;
@@ -214,6 +217,7 @@ bool load_gl(GL& gl) {
     ok &= load_fn(gl.DeleteBuffers, "glDeleteBuffers");
     ok &= load_fn(gl.BindBuffer, "glBindBuffer");
     ok &= load_fn(gl.BufferData, "glBufferData");
+    ok &= load_fn(gl.BufferSubData, "glBufferSubData");
     ok &= load_fn(gl.GenVertexArrays, "glGenVertexArrays");
     ok &= load_fn(gl.DeleteVertexArrays, "glDeleteVertexArrays");
     ok &= load_fn(gl.BindVertexArray, "glBindVertexArray");
@@ -230,6 +234,7 @@ bool load_gl(GL& gl) {
     ok &= load_fn(gl.GetProgramiv, "glGetProgramiv");
     ok &= load_fn(gl.DeleteProgram, "glDeleteProgram");
     ok &= load_fn(gl.UseProgram, "glUseProgram");
+    ok &= load_fn(gl.Uniform4f, "glUniform4f");
     ok &= load_fn(gl.GetUniformLocation, "glGetUniformLocation");
     ok &= load_fn(gl.Uniform1i, "glUniform1i");
     ok &= load_fn(gl.Uniform2f, "glUniform2f");
@@ -258,9 +263,51 @@ in vec2 v_uv;
 in vec4 v_color;
 out vec4 o_color;
 uniform sampler2D u_tex;
+uniform vec4 u_effect;     // x: id, y: strength, z: time, w: unused
+uniform vec2 u_resolution; // framebuffer pixels
+// PRISM_CUSTOM_EFFECT_BEGIN
+// Screen-space post effect.  Replace this region with a custom
+// `vec4 prism_effect(vec4 color, vec2 screen_pos)` to author your own look.
+vec4 prism_effect(vec4 color, vec2 screen_pos) {
+    float id = u_effect.x;
+    float strength = u_effect.y;
+    if (id == 1.0 || id == 4.0) { // scanlines
+        float s = 0.88 + 0.12 * sin(screen_pos.y * 3.14159);
+        color.rgb *= mix(1.0, s, strength);
+    }
+    if (id == 2.0 || id == 4.0) { // vignette
+        float d = distance(screen_pos / u_resolution, vec2(0.5));
+        color.rgb *= mix(1.0, smoothstep(0.9, 0.35, d), strength);
+    }
+    if (id == 3.0 || id == 4.0) { // noise
+        float n = fract(sin(dot(screen_pos + u_effect.z * 61.0,
+                                vec2(12.9898, 78.233))) * 43758.5453);
+        color.rgb += (n - 0.5) * 0.22 * strength;
+    }
+    return color;
+}
+// PRISM_CUSTOM_EFFECT_END
 void main() {
-    o_color = v_color * texture(u_tex, v_uv);
+    o_color = prism_effect(v_color * texture(u_tex, v_uv), gl_FragCoord.xy);
 })";
+
+// Builds the fragment source, substituting a user effect (custom != null)
+// for the region between the PRISM_CUSTOM_EFFECT markers.
+std::string build_frag_source(const char* custom) {
+    static const char kBegin[] = "// PRISM_CUSTOM_EFFECT_BEGIN";
+    static const char kEnd[] = "// PRISM_CUSTOM_EFFECT_END";
+    std::string src = kFragSrc;
+    if (!custom || !*custom) {
+        return src;
+    }
+    const size_t b = src.find(kBegin);
+    const size_t e = src.find(kEnd);
+    if (b == std::string::npos || e == std::string::npos || e < b) {
+        return src;
+    }
+    std::string replacement = std::string(kBegin) + "\n" + custom + "\n";
+    return src.substr(0, b) + replacement + src.substr(e);
+}
 
 GLuint compile_shader(GL& gl, GLenum type, const char* src) {
     const GLuint shader = gl.CreateShader(type);
@@ -317,6 +364,15 @@ public:
         if (!program_ || width_ <= 0 || height_ <= 0) {
             return false;
         }
+        // Custom effect hook: rebuild the pipeline when the source changes.
+        const std::string want = list.custom_shader ? list.custom_shader : "";
+        if (want != custom_frag_) {
+            gl_.DeleteProgram(program_);
+            program_ = 0;
+            if (!init_program(want.empty() ? nullptr : want.c_str())) {
+                return false;
+            }
+        }
         gl_.Viewport(0, 0, width_, height_);
         gl_.ClearColor(clear.r, clear.g, clear.b, 1.0f);
         gl_.Clear(GL_COLOR_BUFFER_BIT);
@@ -327,6 +383,13 @@ public:
         gl_.Uniform2f(u_scale_, 2.0f * scale / float(width_),
                       -2.0f * scale / float(height_));
         gl_.Uniform2f(u_translate_, -1.0f, 1.0f);
+        if (u_effect_ >= 0) {
+            gl_.Uniform4f(u_effect_, float(list.post_effect_id),
+                          list.post_effect_strength, list.post_effect_time, 0.0f);
+        }
+        if (u_resolution_ >= 0) {
+            gl_.Uniform2f(u_resolution_, float(width_), float(height_));
+        }
 
         // Font atlas texture (uploaded when it changes).
         gl_.ActiveTexture(GL_TEXTURE0);
@@ -351,17 +414,31 @@ public:
         }
         gl_.Uniform1i(u_tex_, 0);
 
-        // Stream vertex data.
+        // Stream vertex data with explicit orphaning: re-specify the buffer
+        // (discards in-flight contents, no GPU sync), then sub-upload.
         gl_.BindVertexArray(vao_);
+        const GLsizeiptr vbytes =
+            GLsizeiptr(list.vertices.size() * sizeof(r::Vertex));
+        const GLsizeiptr ibytes = GLsizeiptr(list.indices.size() * sizeof(uint16_t));
         gl_.BindBuffer(GL_ARRAY_BUFFER, vbo_);
-        gl_.BufferData(GL_ARRAY_BUFFER,
-                       GLsizeiptr(list.vertices.size() * sizeof(r::Vertex)),
-                       list.vertices.data(), GL_STREAM_DRAW);
+        if (vbytes > vbo_cap_) {
+            vbo_cap_ = vbytes + vbo_cap_ / 2; // 1.5x growth
+            gl_.BufferData(GL_ARRAY_BUFFER, vbo_cap_, nullptr, GL_STREAM_DRAW);
+        }
+        gl_.BufferData(GL_ARRAY_BUFFER, vbytes, nullptr, GL_STREAM_DRAW);
+        gl_.BufferSubData(GL_ARRAY_BUFFER, 0, vbytes, list.vertices.data());
         gl_.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_);
-        gl_.BufferData(GL_ELEMENT_ARRAY_BUFFER,
-                       GLsizeiptr(list.indices.size() * sizeof(uint16_t)),
-                       list.indices.data(), GL_STREAM_DRAW);
+        if (ibytes > ibo_cap_) {
+            ibo_cap_ = ibytes + ibo_cap_ / 2;
+            gl_.BufferData(GL_ELEMENT_ARRAY_BUFFER, ibo_cap_, nullptr, GL_STREAM_DRAW);
+        }
+        gl_.BufferData(GL_ELEMENT_ARRAY_BUFFER, ibytes, nullptr, GL_STREAM_DRAW);
+        gl_.BufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, ibytes, list.indices.data());
 
+        // State cache: redundant texture binds and scissor changes are common
+        // in dense UIs (adjacent batches share state).
+        GLuint bound_tex = 0;
+        int last_sx = -1, last_sy = -1, last_sw = -1, last_sh = -1;
         for (const r::DrawCmd& cmd : list.commands) {
             if (cmd.index_count == 0) {
                 continue;
@@ -371,10 +448,23 @@ public:
             const float w = cmd.clip_rect.width * scale;
             const float h = cmd.clip_rect.height * scale;
             // GL scissor origin is bottom-left.
-            gl_.Scissor(int(x), int(float(height_) - y - h), int(w), int(h));
-            gl_.BindTexture(GL_TEXTURE_2D,
-                            cmd.texture_id == r::kTextureIdFontAtlas && atlas_ ? atlas_
-                                                                              : white_);
+            const int sx = int(x);
+            const int sy = int(float(height_) - y - h);
+            const int sw = int(w);
+            const int sh = int(h);
+            if (sx != last_sx || sy != last_sy || sw != last_sw || sh != last_sh) {
+                gl_.Scissor(sx, sy, sw, sh);
+                last_sx = sx;
+                last_sy = sy;
+                last_sw = sw;
+                last_sh = sh;
+            }
+            const GLuint tex =
+                cmd.texture_id == r::kTextureIdFontAtlas && atlas_ ? atlas_ : white_;
+            if (tex != bound_tex) {
+                gl_.BindTexture(GL_TEXTURE_2D, tex);
+                bound_tex = tex;
+            }
             gl_.DrawElements(GL_TRIANGLES, GLsizei(cmd.index_count), GL_UNSIGNED_SHORT,
                              reinterpret_cast<const void*>(
                                  size_t(cmd.index_offset) * sizeof(uint16_t)));
@@ -400,8 +490,11 @@ public:
     int width_ = 1, height_ = 1;
     GLuint program_ = 0, vao_ = 0, vbo_ = 0, ibo_ = 0, white_ = 0, atlas_ = 0;
     GLint u_scale_ = -1, u_translate_ = -1, u_tex_ = -1;
+    GLint u_effect_ = -1, u_resolution_ = -1;
+    std::string custom_frag_; // current custom effect source ("" = builtin)
     int atlas_w_ = 0, atlas_h_ = 0;
     const uint8_t* atlas_ptr_ = nullptr;
+    GLsizeiptr vbo_cap_ = 0, ibo_cap_ = 0;
 #if defined(_WIN32)
     HWND hwnd_ = nullptr;
     HDC dc_ = nullptr;
@@ -412,9 +505,11 @@ public:
     GLXContext context_ = nullptr;
 #endif
 
-    bool init_program() {
+    bool init_program(const char* custom = nullptr) {
+        const std::string frag = build_frag_source(custom);
+        custom_frag_ = custom ? custom : "";
         const GLuint vs = compile_shader(gl_, GL_VERTEX_SHADER, kVertSrc);
-        const GLuint fs = compile_shader(gl_, GL_FRAGMENT_SHADER, kFragSrc);
+        const GLuint fs = compile_shader(gl_, GL_FRAGMENT_SHADER, frag.c_str());
         if (!vs || !fs) {
             return false;
         }
@@ -433,6 +528,8 @@ public:
         u_scale_ = gl_.GetUniformLocation(program_, "u_scale");
         u_translate_ = gl_.GetUniformLocation(program_, "u_translate");
         u_tex_ = gl_.GetUniformLocation(program_, "u_tex");
+        u_effect_ = gl_.GetUniformLocation(program_, "u_effect");
+        u_resolution_ = gl_.GetUniformLocation(program_, "u_resolution");
 
         gl_.GenVertexArrays(1, &vao_);
         gl_.GenBuffers(1, &vbo_);

@@ -488,3 +488,174 @@ TEST(v3_toast_modal_and_tooltip) {
     });
     CHECK(modal_open);
 }
+
+// ── v4: modern controls ────────────────────────────────────────────────────
+
+TEST(v4_toggle_click_flips) {
+    Harness h;
+    bool on = false;
+    Rect rect{};
+    h.frame([&](im::Context& ctx) {
+        ctx.begin_panel("Test");
+        ctx.toggle("Ambient", &on);
+        rect = ctx.last_item_rect();
+        ctx.end_panel();
+    });
+    const float cx = rect.x + rect.width * 0.5f;
+    const float cy = rect.y + rect.height * 0.5f;
+    h.frame(
+        [&](im::Context& ctx) {
+            ctx.begin_panel("Test");
+            ctx.toggle("Ambient", &on);
+            ctx.end_panel();
+        },
+        {mouse_move(cx, cy), mouse_button(cx, cy, PRISM_MOUSE_BUTTON_LEFT, true),
+         mouse_button(cx, cy, PRISM_MOUSE_BUTTON_LEFT, false)});
+    CHECK(on);
+    // Second click flips back.
+    h.frame(
+        [&](im::Context& ctx) {
+            ctx.begin_panel("Test");
+            ctx.toggle("Ambient", &on);
+            ctx.end_panel();
+        },
+        {mouse_move(cx, cy), mouse_button(cx, cy, PRISM_MOUSE_BUTTON_LEFT, true),
+         mouse_button(cx, cy, PRISM_MOUSE_BUTTON_LEFT, false)});
+    CHECK(!on);
+}
+
+TEST(v4_segmented_selects_index) {
+    Harness h;
+    int current = 0;
+    const char* items[3] = {"AA", "BB", "CC"};
+    Rect rect{};
+    h.frame([&](im::Context& ctx) {
+        ctx.begin_panel("Test");
+        ctx.segmented("seg", items, 3, &current);
+        rect = ctx.last_item_rect();
+        ctx.end_panel();
+    });
+    // Equal-width segments: second segment center is at half the total width.
+    const float cx = rect.x + rect.width * 0.5f;
+    const float cy = rect.y + rect.height * 0.5f;
+    h.frame(
+        [&](im::Context& ctx) {
+            ctx.begin_panel("Test");
+            ctx.segmented("seg", items, 3, &current);
+            ctx.end_panel();
+        },
+        {mouse_move(cx, cy), mouse_button(cx, cy, PRISM_MOUSE_BUTTON_LEFT, true),
+         mouse_button(cx, cy, PRISM_MOUSE_BUTTON_LEFT, false)});
+    CHECK(current == 1);
+}
+
+TEST(v4_drag_changes_and_clamps) {
+    Harness h;
+    float value = 5.0f;
+    Rect rect{};
+    h.frame([&](im::Context& ctx) {
+        ctx.begin_panel("Test");
+        ctx.drag_float("Gain", &value, 1.0f, 0.0f, 20.0f);
+        rect = ctx.last_item_rect();
+        ctx.end_panel();
+    });
+    const float cx = rect.x + rect.width * 0.5f;
+    const float cy = rect.y + rect.height * 0.5f;
+    // Press, drag +30px, release -> +30 clamped to max 20.
+    auto drag_builder = [&](im::Context& ctx) {
+        ctx.begin_panel("Test");
+        ctx.drag_float("Gain", &value, 1.0f, 0.0f, 20.0f);
+        ctx.end_panel();
+    };
+    h.frame(drag_builder,
+            {mouse_move(cx, cy), mouse_button(cx, cy, PRISM_MOUSE_BUTTON_LEFT, true)});
+    h.frame(drag_builder, {mouse_move(cx + 30.0f, cy)});
+    h.frame(drag_builder,
+            {mouse_move(cx + 30.0f, cy),
+             mouse_button(cx + 30.0f, cy, PRISM_MOUSE_BUTTON_LEFT, false)});
+    CHECK(value == 20.0f); // 5 + 30 clamped
+}
+
+TEST(v4_slider_range_drags_hi_grab) {
+    Harness h;
+    float lo = 20.0f, hi = 60.0f;
+    Rect rect{};
+    h.frame([&](im::Context& ctx) {
+        ctx.begin_panel("Test");
+        ctx.slider_range("Band", &lo, &hi, 0.0f, 100.0f);
+        rect = ctx.last_item_rect();
+        ctx.end_panel();
+    });
+    const float track_w = rect.width - 8.0f;
+    const float hi_x = rect.x + 4.0f + track_w * 0.6f; // grab at 60%
+    const float cy = rect.y + rect.height * 0.5f;
+    auto range_builder = [&](im::Context& ctx) {
+        ctx.begin_panel("Test");
+        ctx.slider_range("Band", &lo, &hi, 0.0f, 100.0f);
+        ctx.end_panel();
+    };
+    h.frame(range_builder,
+            {mouse_move(hi_x, cy), mouse_button(hi_x, cy, PRISM_MOUSE_BUTTON_LEFT, true)});
+    // Drag right past max; hi clamps at 100 and never crosses below lo.
+    h.frame(range_builder, {mouse_move(rect.x + rect.width + 80.0f, cy)});
+    h.frame(range_builder,
+            {mouse_move(rect.x + rect.width + 80.0f, cy),
+             mouse_button(rect.x + rect.width + 80.0f, cy, PRISM_MOUSE_BUTTON_LEFT,
+                          false)});
+    CHECK(hi == 100.0f);
+    CHECK(lo <= hi);
+}
+
+TEST(v4_card_layout_and_theme_set) {
+    Harness h;
+    Rect inside{};
+    Rect card_rect{};
+    h.frame([&](im::Context& ctx) {
+        ctx.theme_set_color("accent", Color{1.0f, 0.0f, 0.0f, 1.0f});
+        CHECK(ctx.theme().accent.r == 1.0f);
+        ctx.theme_set_float("card_rounding", 14.0f);
+        CHECK(ctx.theme().card_rounding == 14.0f);
+        ctx.begin_panel("Test");
+        CHECK(ctx.begin_card("Metrics", {0.0f, 120.0f}));
+        card_rect = ctx.last_item_rect();
+        ctx.button("Inside");
+        inside = ctx.last_item_rect();
+        ctx.spinner("##load", 8.0f, 2.5f);
+        ctx.label_separator("MORE");
+        ctx.end_card();
+        // Variant buttons after the card must flow back to the panel line_x.
+        ctx.button_variant("Danger", 2);
+        Rect after = ctx.last_item_rect();
+        CHECK(after.y > card_rect.y + card_rect.height - 1.0f);
+        ctx.end_panel();
+    });
+    // The nested button lives inside the card bounds.
+    CHECK(inside.x > card_rect.x);
+    CHECK(inside.y > card_rect.y);
+    CHECK(inside.y + inside.height <= card_rect.y + card_rect.height + 1.0f);
+}
+
+TEST(v4_post_effect_and_custom_hook) {
+    Harness h;
+    h.frame([&](im::Context& ctx) {
+        ctx.set_post_effect("crt", 0.8f);
+        ctx.set_custom_effect_glsl(
+            "vec4 prism_effect(vec4 c, vec2 p) { return c * 0.9; }");
+        ctx.text("hello");
+    });
+    const r::DrawList& dl = h.ctx.draw_list();
+    CHECK(dl.post_effect_id == 4);
+    CHECK(dl.post_effect_strength == 0.8f);
+    CHECK(dl.custom_shader != nullptr);
+    // Software render with the effect active produces visible pixels.
+    std::vector<uint8_t> px(size_t(64 * 64 * 4), 0);
+    h.ctx.render_software(px.data(), 64, 64, 64 * 4);
+    CHECK(px[3] > 0);
+    // Clearing resets everything.
+    h.frame([&](im::Context& ctx) {
+        ctx.set_post_effect("none", 1.0f);
+        ctx.set_custom_effect_glsl(nullptr);
+    });
+    CHECK(h.ctx.draw_list().post_effect_id == 0);
+    CHECK(h.ctx.draw_list().custom_shader == nullptr);
+}

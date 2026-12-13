@@ -155,3 +155,61 @@ dark neutral chrome, blue accent, restrained rounded corners, subtle
 transitions. Typography is Public Sans (display/UI) and JetBrains Mono
 (monospace), both bundled under OFL licenses. Every theme constant lives
 in one table (`theme.cpp`) with light and dark variants.
+
+## v4: theming, post effects and GPU backends (milestone 4)
+
+### Theme system v3
+Every widget reads from a `Theme` (colors + metrics); nothing is hardcoded.
+Built-in themes: **dark**, **light**, **void**, **dracula**, **nord**
+(`theme_by_name`).  Runtime theming mutates the active copy by property
+name: `prism_theme_set_color(ctx, "accent", c)` /
+`prism_theme_set_float(ctx, "card_rounding", 12)` (C++ `theme_set_color/
+theme_set_float`, Python `theme_color/theme_float`).  v3 slots: card
+surfaces, pill-toggle colors, danger/success/warning states, shadow tint,
+glow tint, card/grab rounding, toggle size, glow size, frame gradient.
+
+### Modern controls (v4 widget set)
+`toggle` (pill switch, animated knob), `segmented`, `drag_float`,
+`slider_int`, `slider_vertical`, `slider_range` (double grab),
+`spinner` (animated), `label_separator`, `button_variant`
+(0 normal / 1 primary / 2 danger / 3 success / 4 outline), and
+`begin_card/end_card` containers.  All exposed through the C ABI and
+Python bindings.
+
+### Post effects + custom shaders
+`prism_set_post_effect(ctx, name, strength)` selects a screen-space pass
+applied in the fragment stage (and mirrored in the software rasterizer):
+`"none" | "scanlines" | "vignette" | "noise" | "crt"`.
+
+Custom effect hook (advanced): provide your own
+`vec4 prism_effect(vec4 color, vec2 screen_pos)` —
+- **OpenGL**: `prism_set_custom_effect_glsl` (GLSL, compiled at pipeline
+  setup; the pipeline rebuilds automatically when the source changes).
+- **Direct3D 11**: `prism_set_custom_effect_hlsl` (`float4 prism_effect
+  (float4, float2)`; same slot as GLSL — set the one matching the backend).
+- **Vulkan**: `prism_set_custom_effect_spirv` (precompiled SPIR-V for the
+  fragment stage; interface contract: location 0 in vec4 color already
+  resolved, push constants offset 16 = effect vec4, offset 32 = resolution).
+- **Software**: named effects work; custom code is ignored.
+
+The built-in effect math lives in `engine/rendering/shaders/prism.frag`
+(Vulkan), `gpu_gl.cpp` (GLSL 330) and `gpu_dx11.cpp` (HLSL) — keep them
+in sync.
+
+### GPU backends
+| backend | platform | notes |
+|---|---|---|
+| Direct3D 11 | Windows | primary Windows path (Auto chain starts here) |
+| Vulkan | all | swapchain + dynamic ring buffers |
+| OpenGL 3.3 | all | state-cached, orphaned streaming buffers |
+| software | all | 4x4 supersampled rasterizer + effects |
+
+Windows Auto chain: DX11 -> Vulkan -> OpenGL.  Vertex colors are packed
+`0xRRGGBBAA`; every backend swizzles `.wzyx` in its vertex shader (the raw
+byte/word reads all yield `(a,b,g,r)`).
+
+Performance notes: GL streams with explicit buffer orphaning
+(`BufferData(NULL)` + `BufferSubData`) and caches texture binds + scissor
+state across batches; VK clamps scissors to the framebuffer extent and
+skips redundant `vkCmdSetScissor`; DX11 streams with
+`Map(WRITE_DISCARD)` and caches SRV/scissor state.

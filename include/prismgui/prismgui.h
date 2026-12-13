@@ -424,6 +424,60 @@ PRISM_API void prism_canvas_arc(prism_context *ctx, float x, float y, float radi
 /** Scaled flowing text at the cursor (display numerals). */
 PRISM_API void prism_text_scaled(prism_context *ctx, const char *text, float scale);
 
+/* --- v4 widgets: modern controls ------------------------------------- */
+/** Pill toggle switch.  Returns nonzero when clicked. */
+PRISM_API int32_t prism_toggle(prism_context *ctx, const char *label, int32_t *value);
+/** Segmented control; `current` receives the selected index. */
+PRISM_API int32_t prism_segmented(prism_context *ctx, const char *str_id,
+                                  const char *const *items, int32_t count,
+                                  int32_t *current);
+/** Drag scalar — horizontal drag changes the value. */
+PRISM_API int32_t prism_drag_float(prism_context *ctx, const char *label, float *value,
+                                   float speed, float v_min, float v_max,
+                                   const char *fmt);
+PRISM_API int32_t prism_slider_int(prism_context *ctx, const char *label, int32_t *value,
+                                   int32_t v_min, int32_t v_max);
+PRISM_API int32_t prism_slider_vertical(prism_context *ctx, const char *str_id,
+                                        float *value, float v_min, float v_max,
+                                        float width, float height, const char *fmt);
+/** Double-grab range slider. */
+PRISM_API int32_t prism_slider_range(prism_context *ctx, const char *label, float *v_lo,
+                                     float *v_hi, float v_min, float v_max,
+                                     const char *fmt);
+/** Animated loading spinner. */
+PRISM_API void prism_spinner(prism_context *ctx, const char *str_id, float radius,
+                             float thickness);
+/** Tracked small caps + trailing hairline rule. */
+PRISM_API void prism_label_separator(prism_context *ctx, const char *text);
+/** 0 normal, 1 primary, 2 danger, 3 success, 4 outline. */
+PRISM_API int32_t prism_button_variant(prism_context *ctx, const char *label,
+                                       int32_t variant, float width, float height);
+/** Card container (gradient surface).  title "" = bare. */
+PRISM_API int32_t prism_card_begin(prism_context *ctx, const char *title, float width,
+                                   float height);
+PRISM_API void prism_card_end(prism_context *ctx);
+/** Runtime theming — mutate the active theme by property name. */
+PRISM_API void prism_theme_set_color(prism_context *ctx, const char *name,
+                                     prism_color color);
+PRISM_API void prism_theme_set_float(prism_context *ctx, const char *name, float value);
+
+/* --- post effects (screen-space shader pass) -------------------------- */
+/** name: "none" | "scanlines" | "vignette" | "noise" | "crt".  strength 0..1. */
+PRISM_API void prism_set_post_effect(prism_context *ctx, const char *name,
+                                     float strength);
+/** Custom effect hook (advanced): `source` must define
+ *  `vec4 prism_effect(vec4 color, vec2 screen_pos);`  OpenGL compiles it at
+ *  pipeline setup.  Pass NULL to clear. */
+PRISM_API void prism_set_custom_effect_glsl(prism_context *ctx, const char *source);
+/** Direct3D 11 custom hook: HLSL defining
+ *  `float4 prism_effect(float4 color, float2 screen_pos);`  Shares the same
+ *  slot as the GLSL hook — set the one matching the active backend. */
+PRISM_API void prism_set_custom_effect_hlsl(prism_context *ctx, const char *source);
+/** Vulkan custom hook: precompiled SPIR-V for the fragment stage (see
+ *  docs/design.md for the interface contract).  word_bytes = byte size. */
+PRISM_API void prism_set_custom_effect_spirv(prism_context *ctx, const void *words,
+                                             size_t word_bytes);
+
 /** Rectangle of the last submitted item (valid after any widget call). */
 PRISM_API prism_rect prism_get_item_rect(const prism_context *ctx);
 PRISM_API int32_t prism_is_item_hovered(const prism_context *ctx);
@@ -567,9 +621,10 @@ PRISM_API prism_status prism_platform_window_push_event(prism_platform_window *w
 typedef struct prism_gpu_device prism_gpu_device;
 
 typedef enum prism_gpu_api {
-    PRISM_GPU_API_AUTO = 0,   /**< Vulkan first, then OpenGL */
+    PRISM_GPU_API_AUTO = 0,   /**< Platform chain (Windows: DX11 -> Vulkan -> OpenGL) */
     PRISM_GPU_API_OPENGL = 1,
-    PRISM_GPU_API_VULKAN = 2
+    PRISM_GPU_API_VULKAN = 2,
+    PRISM_GPU_API_DIRECTX11 = 3 /**< Windows-only */
 } prism_gpu_api;
 
 /**

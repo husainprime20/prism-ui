@@ -411,6 +411,25 @@ _bind("prism_canvas_circle_filled", None, [c_void_p, c_float, c_float, c_float, 
 _bind("prism_canvas_circle", None, [c_void_p, c_float, c_float, c_float, Color, c_float])
 _bind("prism_canvas_arc", None, [c_void_p, c_float, c_float, c_float, c_float, c_float, Color, c_float])
 _bind("prism_text_scaled", None, [c_void_p, c_char_p, c_float])
+
+# --- v4 widgets ---
+_bind("prism_toggle", c_int32, [c_void_p, c_char_p, POINTER(c_int32)])
+_bind("prism_segmented", c_int32, [c_void_p, c_char_p, POINTER(c_char_p), c_int32, POINTER(c_int32)])
+_bind("prism_drag_float", c_int32, [c_void_p, c_char_p, POINTER(c_float), c_float, c_float, c_float, c_char_p])
+_bind("prism_slider_int", c_int32, [c_void_p, c_char_p, POINTER(c_int32), c_int32, c_int32])
+_bind("prism_slider_vertical", c_int32, [c_void_p, c_char_p, POINTER(c_float), c_float, c_float, c_float, c_float, c_char_p])
+_bind("prism_slider_range", c_int32, [c_void_p, c_char_p, POINTER(c_float), POINTER(c_float), c_float, c_float, c_char_p])
+_bind("prism_spinner", None, [c_void_p, c_char_p, c_float, c_float])
+_bind("prism_label_separator", None, [c_void_p, c_char_p])
+_bind("prism_button_variant", c_int32, [c_void_p, c_char_p, c_int32, c_float, c_float])
+_bind("prism_card_begin", c_int32, [c_void_p, c_char_p, c_float, c_float])
+_bind("prism_card_end", None, [c_void_p])
+_bind("prism_theme_set_color", None, [c_void_p, c_char_p, Color])
+_bind("prism_theme_set_float", None, [c_void_p, c_char_p, c_float])
+_bind("prism_set_post_effect", None, [c_void_p, c_char_p, c_float])
+_bind("prism_set_custom_effect_glsl", None, [c_void_p, c_char_p])
+_bind("prism_set_custom_effect_hlsl", None, [c_void_p, c_char_p])
+_bind("prism_set_custom_effect_spirv", None, [c_void_p, c_void_p, c_size_t])
 _bind("prism_get_item_rect", Rect, [c_void_p])
 _bind("prism_is_item_hovered", c_int32, [c_void_p])
 _bind("prism_is_item_active", c_int32, [c_void_p])
@@ -737,6 +756,89 @@ class Context:
     def text_scaled(self, text: str, scale: float) -> None:
         _lib.prism_text_scaled(self._handle, text.encode("utf-8"), scale)
 
+    # --- v4 widgets ---
+    def toggle(self, label: str, value: bool) -> bool:
+        v = c_int32(1 if value else 0)
+        _lib.prism_toggle(self._handle, label.encode("utf-8"), ctypes.byref(v))
+        return bool(v.value)
+
+    def segmented(self, str_id: str, items: list, current: int) -> int:
+        arr = (c_char_p * len(items))(*[s.encode("utf-8") for s in items])
+        cur = c_int32(current)
+        _lib.prism_segmented(self._handle, str_id.encode("utf-8"), arr,
+                             len(items), ctypes.byref(cur))
+        return cur.value
+
+    def drag(self, label: str, value: float, speed: float = 1.0,
+             vmin: float = 0.0, vmax: float = 0.0, fmt: str = "%.3f") -> float:
+        v = c_float(value)
+        _lib.prism_drag_float(self._handle, label.encode("utf-8"), ctypes.byref(v),
+                              speed, vmin, vmax, fmt.encode())
+        return v.value
+
+    def slider_int(self, label: str, value: int, vmin: int, vmax: int) -> int:
+        v = c_int32(value)
+        _lib.prism_slider_int(self._handle, label.encode("utf-8"), ctypes.byref(v),
+                              vmin, vmax)
+        return v.value
+
+    def slider_vertical(self, str_id: str, value: float, vmin: float, vmax: float,
+                        width: float, height: float, fmt: str = "%.2f") -> float:
+        v = c_float(value)
+        _lib.prism_slider_vertical(self._handle, str_id.encode("utf-8"),
+                                   ctypes.byref(v), vmin, vmax, width, height,
+                                   fmt.encode())
+        return v.value
+
+    def slider_range(self, label: str, lo: float, hi: float, vmin: float, vmax: float,
+                     fmt: str = "%.1f") -> tuple:
+        a, b = c_float(lo), c_float(hi)
+        _lib.prism_slider_range(self._handle, label.encode("utf-8"),
+                                ctypes.byref(a), ctypes.byref(b), vmin, vmax,
+                                fmt.encode())
+        return a.value, b.value
+
+    def spinner(self, str_id: str = "##spin", radius: float = 10.0,
+                thickness: float = 3.0) -> None:
+        _lib.prism_spinner(self._handle, str_id.encode("utf-8"), radius, thickness)
+
+    def label_sep(self, text: str = "") -> None:
+        _lib.prism_label_separator(self._handle, text.encode("utf-8"))
+
+    def button_variant(self, label: str, variant: int = 0,
+                       width: float = 0.0, height: float = 0.0) -> bool:
+        return bool(_lib.prism_button_variant(self._handle, label.encode("utf-8"),
+                                              variant, width, height))
+
+    def card_begin(self, title: str = "", width: float = 0.0,
+                   height: float = 0.0) -> bool:
+        return bool(_lib.prism_card_begin(self._handle, title.encode("utf-8"),
+                                          width, height))
+
+    def card_end(self) -> None:
+        _lib.prism_card_end(self._handle)
+
+    def theme_color(self, name: str, r: float, g: float, b: float,
+                    a: float = 1.0) -> None:
+        _lib.prism_theme_set_color(self._handle, name.encode("utf-8"), Color(r, g, b, a))
+
+    def theme_float(self, name: str, value: float) -> None:
+        _lib.prism_theme_set_float(self._handle, name.encode("utf-8"), value)
+
+    def post_effect(self, name: str, strength: float = 1.0) -> None:
+        """Screen-space shader pass: none|scanlines|vignette|noise|crt."""
+        _lib.prism_set_post_effect(self._handle, name.encode("utf-8"), strength)
+
+    def custom_effect_glsl(self, source: str) -> None:
+        """Advanced: GLSL defining `vec4 prism_effect(vec4, vec2)`. None clears."""
+        _lib.prism_set_custom_effect_glsl(
+            self._handle, source.encode("utf-8") if source else None)
+
+    def custom_effect_hlsl(self, source: str) -> None:
+        """Advanced: HLSL defining `float4 prism_effect(float4, float2)` (DX11)."""
+        _lib.prism_set_custom_effect_hlsl(
+            self._handle, source.encode("utf-8") if source else None)
+
     def circle_filled(self, x: float, y: float, radius: float, color: Color) -> None:
         _lib.prism_canvas_circle_filled(self._handle, x, y, radius, color)
 
@@ -947,7 +1049,8 @@ class GpuDevice:
     when no GPU API is available — fall back to Context.render() + window.present().
     """
 
-    _APIS = {"auto": 0, "opengl": 1, "gl": 1, "vulkan": 2, "vk": 2}
+    _APIS = {"auto": 0, "opengl": 1, "gl": 1, "vulkan": 2, "vk": 2,
+             "directx11": 3, "dx11": 3, "d3d11": 3}
 
     def __init__(
         self,
