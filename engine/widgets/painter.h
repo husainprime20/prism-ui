@@ -75,6 +75,7 @@ private:
     void glass_surface(const Rect& rect, float rounding, Color top,
                        Color bottom) const;
     void gloss_top(const Rect& rect, float rounding, float strength) const;
+    void inner_shade(const Rect& rect, float rounding, float strength) const;
     // Outer border + inner highlight (always), top rim-light when glass > 0.
     void rim_light(const Rect& rect, float rounding) const;
 

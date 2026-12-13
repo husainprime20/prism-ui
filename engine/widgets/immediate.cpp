@@ -1275,6 +1275,15 @@ bool Context::toggle(const char* label, bool* value) {
             pill, mix(track, Color{1.0f, 1.0f, 1.0f, 0.13f},
                       0.30f * theme_.gloss),
             track, th * 0.5f);
+        // Inset depth: shadow at the top lip, light pooling at the bottom lip.
+        const Color& sh = theme_.shadow;
+        draw_.add_line({pill.x + th * 0.42f, pill.y + 2.0f},
+                       {pill.x + pill.width - th * 0.42f, pill.y + 2.0f},
+                       sh.with_alpha(sh.a * 0.5f), 1.4f);
+        draw_.add_line({pill.x + th * 0.42f, pill.y + th - 2.0f},
+                       {pill.x + pill.width - th * 0.42f, pill.y + th - 2.0f},
+                       theme_.edge_light.with_alpha(
+                           theme_.edge_light.a * theme_.gloss * 0.45f), 1.2f);
     } else {
         draw_.add_rect_filled(pill, track, th * 0.5f);
     }
@@ -1287,12 +1296,18 @@ bool Context::toggle(const char* label, bool* value) {
     const float kx = pill.x + th * 0.5f + (tw - th) * t;
     draw_.add_circle_filled({kx, pill.y + th * 0.5f}, kr, theme_.toggle_knob);
     if (G > 0.01f) {
-        // Glass knob: specular cap + soft rim.
-        draw_.add_circle_filled({kx - kr * 0.30f, pill.y + th * 0.5f - kr * 0.36f},
-                                kr * 0.44f,
+        // Chrome knob: broad highlight, hot specular dot, bottom bounce light.
+        draw_.add_circle_filled({kx - kr * 0.26f, pill.y + th * 0.5f - kr * 0.30f},
+                                kr * 0.60f,
                                 theme_.edge_light.with_alpha(
-                                    theme_.edge_light.a * theme_.gloss * 0.9f),
-                                14);
+                                    theme_.edge_light.a * theme_.gloss * 0.45f), 16);
+        draw_.add_circle_filled({kx - kr * 0.28f, pill.y + th * 0.5f - kr * 0.40f},
+                                kr * 0.24f,
+                                Color{1.0f, 1.0f, 1.0f, 0.85f * theme_.gloss}, 12);
+        draw_.add_circle_filled({kx + kr * 0.08f, pill.y + th * 0.5f + kr * 0.52f},
+                                kr * 0.34f,
+                                theme_.edge_light.with_alpha(
+                                    theme_.edge_light.a * theme_.gloss * 0.28f), 12);
     }
 
     if (label && *label) {
@@ -1585,6 +1600,15 @@ void Context::spinner(const char* str_id, float radius, float thickness) {
     draw_.add_arc(center, r, a0 + 3.14f, a0 + 6.8f,
                   Color{theme_.accent.r, theme_.accent.g, theme_.accent.b, 0.35f}, 24,
                   thickness);
+    if (theme_.glass > 0.01f) {
+        // Fading motion trail behind the head.
+        for (int k = 1; k <= 3; ++k) {
+            const float fade = 0.22f / float(k);
+            draw_.add_arc(center, r, a0 - 0.35f * float(k) - 1.2f, a0 - 0.35f * float(k),
+                          Color{theme_.accent.r, theme_.accent.g, theme_.accent.b, fade},
+                          12, thickness * (1.0f - 0.12f * float(k)));
+        }
+    }
     (void)str_id;
     advance_after_item(rect);
 }

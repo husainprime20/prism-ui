@@ -118,6 +118,34 @@ struct AccumBuffer {
     }
 };
 
+// Resolve two overlapping straight-alpha samples inside one batch: later
+// geometry must paint OVER earlier geometry at the sample level, or the
+// final composite blends every layer against the bare backdrop (which turns
+// translucent highlights dark).  Math matches blend_pixel with the slot as
+// the destination.
+inline uint32_t blend_slot(uint32_t under, uint32_t over) {
+    const float sr = float((over >> 24) & 0xFFu) / 255.0f;
+    const float sg = float((over >> 16) & 0xFFu) / 255.0f;
+    const float sb = float((over >> 8) & 0xFFu) / 255.0f;
+    const float sa = float(over & 0xFFu) / 255.0f;
+    const float dr = float((under >> 24) & 0xFFu) / 255.0f;
+    const float dg = float((under >> 16) & 0xFFu) / 255.0f;
+    const float db = float((under >> 8) & 0xFFu) / 255.0f;
+    const float da = float(under & 0xFFu) / 255.0f;
+    const float oa = sa + da * (1.0f - sa);
+    if (oa <= 0.0f) {
+        return over;
+    }
+    const float inv = 1.0f / oa;
+    const auto q = [](float v) -> uint32_t {
+        return v <= 0.0f ? 0u : (v >= 1.0f ? 255u : uint32_t(v * 255.0f + 0.5f));
+    };
+    return (q((sr * sa + dr * da * (1.0f - sa)) * inv) << 24) |
+           (q((sg * sa + dg * da * (1.0f - sa)) * inv) << 16) |
+           (q((sb * sa + db * da * (1.0f - sa)) * inv) << 8) |
+           q(oa);
+}
+
 void stamp_triangle(const r::Vertex& v0, const r::Vertex& v1, const r::Vertex& v2,
                     const TexRef& tex, bool textured, const Rect& scissor,
                     AccumBuffer& accum) {
@@ -263,11 +291,15 @@ void stamp_triangle(const r::Vertex& v0, const r::Vertex& v1, const r::Vertex& v
             if (w0c - tol0 >= 0.0f && w1c - tol1 >= 0.0f && w2c - tol2 >= 0.0f) {
                 // Fully interior: one evaluation fills all four samples.
                 const uint32_t packed = uniform ? uniform_packed : shade(w0c, w1c, w2c);
-                accum.slots[pixel_index * 4 + 0] = packed;
-                accum.slots[pixel_index * 4 + 1] = packed;
-                accum.slots[pixel_index * 4 + 2] = packed;
-                accum.slots[pixel_index * 4 + 3] = packed;
-                accum.mask[pixel_index] = uint8_t(accum.mask[pixel_index] | 0x0Fu);
+                const uint8_t pm = accum.mask[pixel_index];
+                for (int s = 0; s < 4; ++s) {
+                    const uint8_t bit = uint8_t(1u << s);
+                    accum.slots[pixel_index * 4 + size_t(s)] =
+                        (pm & bit) ? blend_slot(accum.slots[pixel_index * 4 + size_t(s)],
+                                                packed)
+                                   : packed;
+                }
+                accum.mask[pixel_index] = uint8_t(pm | 0x0Fu);
                 accum.touch(px, py);
             } else {
                 uint8_t hit = 0;
@@ -276,9 +308,14 @@ void stamp_triangle(const r::Vertex& v0, const r::Vertex& v1, const r::Vertex& v
                     const float w1 = w1s[s];
                     const float w2 = 1.0f - w0 - w1;
                     if (w0 >= 0.0f && w1 >= 0.0f && w2 >= 0.0f) {
+                        const uint32_t packed = uniform ? uniform_packed : shade(w0, w1, w2);
+                        const uint8_t bit = uint8_t(1u << s);
                         accum.slots[pixel_index * 4 + size_t(s)] =
-                            uniform ? uniform_packed : shade(w0, w1, w2);
-                        hit |= uint8_t(1u << s);
+                            (accum.mask[pixel_index] & bit)
+                                ? blend_slot(accum.slots[pixel_index * 4 + size_t(s)],
+                                             packed)
+                                : packed;
+                        hit |= bit;
                     }
                 }
                 if (hit) {
