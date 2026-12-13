@@ -366,12 +366,13 @@ public:
         }
         // Custom effect hook: rebuild the pipeline when the source changes.
         const std::string want = list.custom_shader ? list.custom_shader : "";
-        if (want != custom_frag_) {
-            gl_.DeleteProgram(program_);
-            program_ = 0;
+        if (want != custom_frag_ && want != failed_frag_) {
             if (!init_program(want.empty() ? nullptr : want.c_str())) {
-                return false;
+                PRISM_LOG_ERROR("gl: pipeline rebuild failed; keeping current");
             }
+        }
+        if (!program_) {
+            return false;
         }
         gl_.Viewport(0, 0, width_, height_);
         gl_.ClearColor(clear.r, clear.g, clear.b, 1.0f);
@@ -492,6 +493,7 @@ public:
     GLint u_scale_ = -1, u_translate_ = -1, u_tex_ = -1;
     GLint u_effect_ = -1, u_resolution_ = -1;
     std::string custom_frag_; // current custom effect source ("" = builtin)
+    std::string failed_frag_; // known-bad source: compile once, then skip
     int atlas_w_ = 0, atlas_h_ = 0;
     const uint8_t* atlas_ptr_ = nullptr;
     GLsizeiptr vbo_cap_ = 0, ibo_cap_ = 0;
@@ -506,12 +508,36 @@ public:
 #endif
 
     bool init_program(const char* custom = nullptr) {
+        if (build_program(custom)) {
+            custom_frag_ = custom ? custom : "";
+            failed_frag_.clear();
+            return true;
+        }
+        if (custom && *custom) {
+            // A broken custom effect must never take the app down.
+            PRISM_LOG_ERROR("gl: custom effect failed to compile; "
+                            "using the built-in shader");
+            failed_frag_ = custom;
+            if (build_program(nullptr)) {
+                custom_frag_.clear();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool build_program(const char* custom = nullptr) {
         const std::string frag = build_frag_source(custom);
-        custom_frag_ = custom ? custom : "";
         const GLuint vs = compile_shader(gl_, GL_VERTEX_SHADER, kVertSrc);
         const GLuint fs = compile_shader(gl_, GL_FRAGMENT_SHADER, frag.c_str());
         if (!vs || !fs) {
+            gl_.DeleteShader(vs);
+            gl_.DeleteShader(fs);
             return false;
+        }
+        if (program_) {
+            gl_.DeleteProgram(program_); // commit new program only on success
+            program_ = 0;
         }
         program_ = gl_.CreateProgram();
         gl_.AttachShader(program_, vs);
@@ -531,9 +557,11 @@ public:
         u_effect_ = gl_.GetUniformLocation(program_, "u_effect");
         u_resolution_ = gl_.GetUniformLocation(program_, "u_resolution");
 
-        gl_.GenVertexArrays(1, &vao_);
-        gl_.GenBuffers(1, &vbo_);
-        gl_.GenBuffers(1, &ibo_);
+        if (!vao_) {
+            gl_.GenVertexArrays(1, &vao_);
+            gl_.GenBuffers(1, &vbo_);
+            gl_.GenBuffers(1, &ibo_);
+        }
         gl_.BindVertexArray(vao_);
         gl_.BindBuffer(GL_ARRAY_BUFFER, vbo_);
         gl_.EnableVertexAttribArray(0);

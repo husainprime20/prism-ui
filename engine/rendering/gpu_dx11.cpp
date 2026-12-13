@@ -205,11 +205,16 @@ public:
             return false;
         }
         // Custom effect hook: rebuild the pipeline when the source changes.
+        // Known-bad sources are skipped; a rebuild failure keeps rendering
+        // with the current pipeline instead of failing the frame.
         const std::string want = list.custom_shader ? list.custom_shader : "";
-        if (want != custom_src_) {
+        if (want != custom_src_ && want != failed_custom_) {
             if (!create_pipeline(want.empty() ? nullptr : want.c_str())) {
-                return false;
+                PRISM_LOG_ERROR("dx11: pipeline rebuild failed; keeping current");
             }
+        }
+        if (!vs_ || !ps_) {
+            return false;
         }
 
         const float clear4[4] = {clear.r, clear.g, clear.b, 1.0f};
@@ -370,8 +375,27 @@ private:
     }
 
     bool create_pipeline(const char* custom) {
+        if (compile_pipeline(custom)) {
+            custom_src_ = custom ? custom : "";
+            failed_custom_.clear();
+            return true;
+        }
+        if (custom && *custom) {
+            // A broken custom effect must never take the app down: keep the
+            // current pipeline and fall back to the built-in shader.
+            PRISM_LOG_ERROR("dx11: custom effect failed to compile; "
+                            "using the built-in shader");
+            failed_custom_ = custom;
+            if (compile_pipeline(nullptr)) {
+                custom_src_.clear();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool compile_pipeline(const char* custom) {
         const std::string src = build_hlsl(custom);
-        custom_src_ = custom ? custom : "";
 
         ID3DBlob* vsb = nullptr;
         ID3DBlob* err = nullptr;
@@ -575,6 +599,7 @@ private:
     int atlas_w_ = 0, atlas_h_ = 0;
     const uint8_t* atlas_ptr_ = nullptr;
     std::string custom_src_;
+    std::string failed_custom_; // known-bad source: compile once, then skip
     int width_ = 1, height_ = 1;
 };
 
