@@ -393,6 +393,16 @@ bool Context::button(const char* label) {
     return button_sized(label, {});
 }
 
+bool Context::invisible_button(const char* str_id, Vec2 size) {
+    PanelFrame& panel = panel_stack_.back();
+    const float w = size.x > 0.0f ? size.x : content_width();
+    const float h = size.y > 0.0f ? size.y : theme_.item_height;
+    const Rect rect{panel.cursor.x, panel.cursor.y, w, h};
+    const Interaction ix = interact(item_id(str_id), rect);
+    advance_after_item(rect);
+    return ix.clicked;
+}
+
 bool Context::checkbox(const char* label, bool* value) {
     if (!value) {
         return false;
@@ -426,6 +436,11 @@ bool Context::checkbox(const char* label, bool* value) {
 
 bool Context::slider_float(const char* label, float* value, float v_min, float v_max,
                            const char* fmt) {
+    return slider_float_sized(label, value, v_min, v_max, 0.0f, fmt);
+}
+
+bool Context::slider_float_sized(const char* label, float* value, float v_min,
+                                 float v_max, float width, const char* fmt) {
     if (!value || v_max <= v_min) {
         return false;
     }
@@ -433,7 +448,10 @@ bool Context::slider_float(const char* label, float* value, float v_min, float v
     std::string storage;
     split_id(label, &b, &e, storage);
     const float h = theme_.item_height;
-    const Rect rect = row_rect(h);
+    PanelFrame& panel = panel_stack_.back();
+    const Rect rect = width > 0.0f
+                          ? Rect{panel.cursor.x, panel.cursor.y, width, h}
+                          : row_rect(h);
 
     const Vec2 ts = text_size(b, e);
     const float label_w = std::min(ts.x + 4.0f, rect.width * 0.4f);
@@ -1169,6 +1187,11 @@ void Context::canvas_rect_filled(const Rect& rect, Color color, float rounding) 
     draw_.add_rect_filled(rect, color, rounding);
 }
 
+void Context::canvas_rect_gradient(const Rect& rect, Color top, Color bottom,
+                                   float rounding) {
+    draw_.add_rect_filled_gradient(rect, top, bottom, rounding);
+}
+
 void Context::canvas_rect(const Rect& rect, Color color, float rounding, float thickness) {
     draw_.add_rect(rect, color, rounding, thickness);
 }
@@ -1177,14 +1200,34 @@ void Context::canvas_line(Vec2 a, Vec2 b, Color color, float thickness) {
     draw_.add_line(a, b, color, thickness);
 }
 
-void Context::canvas_text(Vec2 pos, const char* text, Color color) {
+void Context::canvas_text(Vec2 pos, const char* text, Color color, float scale) {
     if (text) {
-        draw_.add_text(*font_, pos, color, text);
+        draw_.add_text(*font_, pos, color, text, nullptr, 0.0f, scale);
     }
 }
 
 void Context::canvas_circle_filled(Vec2 center, float radius, Color color) {
     draw_.add_circle_filled(center, radius, color);
+}
+
+void Context::canvas_circle(Vec2 center, float radius, Color color, float thickness) {
+    draw_.add_circle(center, radius, color, 32, thickness);
+}
+
+void Context::canvas_arc(Vec2 center, float radius, float angle_min, float angle_max,
+                         Color color, float thickness) {
+    draw_.add_arc(center, radius, angle_min, angle_max, color, 32, thickness);
+}
+
+void Context::text_scaled(const char* text, float scale) {
+    if (!text) {
+        return;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    const Vec2 size = font_->measure(text, nullptr, scale);
+    const Rect rect{panel.cursor.x, panel.cursor.y, size.x, size.y};
+    draw_.add_text(*font_, {rect.x, rect.y}, theme_.text, text, nullptr, 0.0f, scale);
+    advance_after_item(rect);
 }
 
 // ------------------------------------------------------------- output ----

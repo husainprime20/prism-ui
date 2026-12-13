@@ -1015,7 +1015,10 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
     VkVertexInputAttributeDescription attrs[3] = {
         {0, 0, VK_FORMAT_R32G32_SFLOAT, 0},
         {1, 0, VK_FORMAT_R32G32_SFLOAT, uint32_t(sizeof(float) * 2)},
-        {2, 0, VK_FORMAT_R8G8B8A8_UNORM, uint32_t(sizeof(float) * 4)},
+        // Color::to_u32() is 0xRRGGBBAA.  Packed as A8B8G8R8 the attribute
+        // yields (a,b,g,r); the shared vertex shader swizzles back with
+        // a_color.wzyx — keep in sync with shaders/prism.vert.
+        {2, 0, VK_FORMAT_A8B8G8R8_UNORM_PACK32, uint32_t(sizeof(float) * 4)},
     };
     VkPipelineVertexInputStateCreateInfo vin{};
     vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;

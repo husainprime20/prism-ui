@@ -212,13 +212,14 @@ float Font::codepoint_advance(uint32_t codepoint) const {
     return ch->xadvance / raster_scale_;
 }
 
-Vec2 Font::measure(const char* text, const char* text_end) const {
+Vec2 Font::measure(const char* text, const char* text_end, float scale) const {
     if (!valid_ || !text) {
         return {};
     }
     if (!text_end) {
         text_end = text + std::strlen(text);
     }
+    const float s = scale > 0.0f ? scale : 1.0f;
     float width = 0.0f;
     const char* cursor = text;
     while (cursor < text_end) {
@@ -229,24 +230,25 @@ Vec2 Font::measure(const char* text, const char* text_end) const {
         if (cp == '\n') {
             break; // single-line measurement
         }
-        width += codepoint_advance(cp);
+        width += codepoint_advance(cp) * s;
     }
-    return {width, line_height()};
+    return {width, line_height() * s};
 }
 
 void Font::draw(DrawList& list, Vec2 pos, uint32_t rgba, const char* text,
-                const char* text_end) const {
+                const char* text_end, float scale) const {
     if (!valid_ || !text) {
         return;
     }
     if (!text_end) {
         text_end = text + std::strlen(text);
     }
+    const float s = scale > 0.0f ? scale : 1.0f;
     const Impl& im = *impl_;
     const float inv_w = atlas_width_ > 0 ? 1.0f / float(atlas_width_) : 0.0f;
     const float inv_h = atlas_height_ > 0 ? 1.0f / float(atlas_height_) : 0.0f;
     const float inv_rs = 1.0f / raster_scale_;
-    const float baseline = pos.y + ascent_;
+    const float baseline = pos.y + ascent_ * s;
     float x = pos.x;
     const char* cursor = text;
     while (cursor < text_end) {
@@ -258,7 +260,7 @@ void Font::draw(DrawList& list, Vec2 pos, uint32_t rgba, const char* text,
             break;
         }
         if (cp == '\t') {
-            x += codepoint_advance(cp);
+            x += codepoint_advance(cp) * s;
             continue;
         }
         const stbtt_packedchar* ch = im.glyph(cp);
@@ -271,11 +273,11 @@ void Font::draw(DrawList& list, Vec2 pos, uint32_t rgba, const char* text,
         stbtt_aligned_quad q{};
         float qx = x, qy = baseline;
         // Inline quad computation; packed glyph metrics are converted from
-        // atlas (device) pixels back to logical units.
-        q.x0 = qx + ch->xoff * inv_rs;
-        q.y0 = qy + ch->yoff * inv_rs;
-        q.x1 = qx + (ch->xoff + float(ch->x1 - ch->x0)) * inv_rs;
-        q.y1 = qy + (ch->yoff + float(ch->y1 - ch->y0)) * inv_rs;
+        // atlas (device) pixels back to logical units, then scaled.
+        q.x0 = qx + ch->xoff * inv_rs * s;
+        q.y0 = qy + ch->yoff * inv_rs * s;
+        q.x1 = qx + (ch->xoff + float(ch->x1 - ch->x0)) * inv_rs * s;
+        q.y1 = qy + (ch->yoff + float(ch->y1 - ch->y0)) * inv_rs * s;
         q.s0 = float(ch->x0) * inv_w;
         q.t0 = float(ch->y0) * inv_h;
         q.s1 = float(ch->x1) * inv_w;
@@ -285,7 +287,7 @@ void Font::draw(DrawList& list, Vec2 pos, uint32_t rgba, const char* text,
             list.add_quad_uv(Rect::from_min_max({q.x0, q.y0}, {q.x1, q.y1}),
                              {q.s0, q.t0}, {q.s1, q.t1}, rgba, kTextureIdFontAtlas);
         }
-        x += ch->xadvance * inv_rs;
+        x += ch->xadvance * inv_rs * s;
     }
 }
 

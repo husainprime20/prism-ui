@@ -44,14 +44,18 @@ public:
     float ascent() const;
 
     // Size of the rendered text in pixels (single line, top-left anchored).
-    Vec2 measure(const char* text, const char* text_end = nullptr) const;
+    // `scale` multiplies the logical size (display numerals from one atlas —
+    // crisp while scale * render_scale <= raster_scale()).
+    Vec2 measure(const char* text, const char* text_end = nullptr,
+                 float scale = 1.0f) const;
 
     // Appends glyph quads for one line of text at `pos` (top-left).
     void draw(DrawList& list, Vec2 pos, uint32_t rgba, const char* text,
-              const char* text_end = nullptr) const;
+              const char* text_end = nullptr, float scale = 1.0f) const;
 
     // Horizontal advance for a codepoint at the current size.
     float codepoint_advance(uint32_t codepoint) const;
+    float line_height_scaled(float scale = 1.0f) const { return line_height() * scale; }
 
     // Byte offset of the caret position nearest to `x` when clicking into
     // text rendered at `pos`.  Used by text-input widgets.

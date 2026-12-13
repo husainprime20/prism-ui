@@ -374,15 +374,16 @@ void DrawList::add_triangle_filled(Vec2 a, Vec2 b, Vec2 c, Color color) {
 }
 
 void DrawList::add_text(const Font& font, Vec2 pos, Color color, const char* text,
-                        const char* text_end, float letter_spacing) {
+                        const char* text_end, float letter_spacing, float scale) {
     if (!text || color.a <= 0.0f) {
         return;
     }
     if (!text_end) {
         text_end = text + std::strlen(text);
     }
+    const float s = scale > 0.0f ? scale : 1.0f;
     if (letter_spacing <= 0.0f) {
-        font.draw(*this, pos, color.to_u32(), text, text_end);
+        font.draw(*this, pos, color.to_u32(), text, text_end, s);
         return;
     }
     // Tracked text: draw glyph by glyph, adding the tracking after each.
@@ -409,8 +410,8 @@ void DrawList::add_text(const Font& font, Vec2 pos, Color color, const char* tex
         }
         std::memcpy(glyph, p, size_t(len));
         glyph[len] = '\0';
-        font.draw(*this, {x, pos.y}, color.to_u32(), glyph, glyph + len);
-        x += font.codepoint_advance(cp) + letter_spacing;
+        font.draw(*this, {x, pos.y}, color.to_u32(), glyph, glyph + len, s);
+        x += font.codepoint_advance(cp) * s + letter_spacing * s;
         p += len;
     }
 }

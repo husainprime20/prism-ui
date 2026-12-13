@@ -300,6 +300,9 @@ PRISM_API void prism_label(prism_context *ctx, const char *text); /**< alias of 
 PRISM_API int32_t prism_button(prism_context *ctx, const char *label);
 /** Button with explicit size (width/height <= 0 = default). */
 PRISM_API int32_t prism_button_sized(prism_context *ctx, const char *label, float width, float height);
+/** Hit target with no visuals (custom rows, nav items, card clicks). */
+PRISM_API int32_t prism_invisible_button(prism_context *ctx, const char *str_id,
+                                         float width, float height);
 
 /** Toggles *value on click; returns 1 when the value changed. */
 PRISM_API int32_t prism_checkbox(prism_context *ctx, const char *label, int32_t *value);
@@ -311,6 +314,10 @@ PRISM_API int32_t prism_checkbox(prism_context *ctx, const char *label, int32_t 
 PRISM_API int32_t prism_slider_float(prism_context *ctx, const char *label,
                                      float *value, float v_min, float v_max,
                                      const char *fmt);
+/** Explicit-width slider (app chrome, sidebars).  width 0 = full row. */
+PRISM_API int32_t prism_slider_float_sized(prism_context *ctx, const char *label,
+                                           float *value, float v_min, float v_max,
+                                           float width, const char *fmt);
 
 /**
  * Single-line text editor bound to `buf` (UTF-8, NUL-terminated).  Returns 1
@@ -395,14 +402,27 @@ PRISM_API void prism_dummy(prism_context *ctx, float width, float height);
  *  surfaces).  Colors are straight-alpha RGBA floats in [0,1]. */
 PRISM_API void prism_canvas_rect_filled(prism_context *ctx, prism_rect rect,
                                         prism_color color, float rounding);
+/** Vertical gradient fill (top -> bottom). */
+PRISM_API void prism_canvas_rect_gradient(prism_context *ctx, prism_rect rect,
+                                          prism_color top, prism_color bottom,
+                                          float rounding);
 PRISM_API void prism_canvas_rect(prism_context *ctx, prism_rect rect, prism_color color,
                                  float rounding, float thickness);
 PRISM_API void prism_canvas_line(prism_context *ctx, float x0, float y0, float x1,
                                  float y1, prism_color color, float thickness);
+/** `scale` multiplies the text size (display numerals). */
 PRISM_API void prism_canvas_text(prism_context *ctx, float x, float y, const char *text,
-                                 prism_color color);
+                                 prism_color color, float scale);
 PRISM_API void prism_canvas_circle_filled(prism_context *ctx, float x, float y,
                                           float radius, prism_color color);
+PRISM_API void prism_canvas_circle(prism_context *ctx, float x, float y, float radius,
+                                   prism_color color, float thickness);
+/** Arc: radians, 0 = 12 o'clock, positive = clockwise. */
+PRISM_API void prism_canvas_arc(prism_context *ctx, float x, float y, float radius,
+                                float angle_min, float angle_max, prism_color color,
+                                float thickness);
+/** Scaled flowing text at the cursor (display numerals). */
+PRISM_API void prism_text_scaled(prism_context *ctx, const char *text, float scale);
 
 /** Rectangle of the last submitted item (valid after any widget call). */
 PRISM_API prism_rect prism_get_item_rect(const prism_context *ctx);

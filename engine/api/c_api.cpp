@@ -278,6 +278,11 @@ int32_t prism_button_sized(prism_context* ctx, const char* label, float width, f
     return ctx && ctx->impl->button_sized(label, {width, height}) ? 1 : 0;
 }
 
+int32_t prism_invisible_button(prism_context* ctx, const char* str_id, float width,
+                               float height) {
+    return ctx && ctx->impl->invisible_button(str_id, {width, height}) ? 1 : 0;
+}
+
 int32_t prism_checkbox(prism_context* ctx, const char* label, int32_t* value) {
     if (!ctx || !value) {
         return 0;
@@ -291,6 +296,14 @@ int32_t prism_checkbox(prism_context* ctx, const char* label, int32_t* value) {
 int32_t prism_slider_float(prism_context* ctx, const char* label, float* value, float v_min,
                            float v_max, const char* fmt) {
     return ctx && value && ctx->impl->slider_float(label, value, v_min, v_max, fmt) ? 1 : 0;
+}
+
+int32_t prism_slider_float_sized(prism_context* ctx, const char* label, float* value,
+                                 float v_min, float v_max, float width, const char* fmt) {
+    return ctx && value &&
+                   ctx->impl->slider_float_sized(label, value, v_min, v_max, width, fmt)
+               ? 1
+               : 0;
 }
 
 int32_t prism_input_text(prism_context* ctx, const char* label, char* buf, size_t buf_size) {
@@ -488,6 +501,16 @@ void prism_canvas_rect_filled(prism_context* ctx, prism_rect rect, prism_color c
     }
 }
 
+void prism_canvas_rect_gradient(prism_context* ctx, prism_rect rect, prism_color top,
+                                prism_color bottom, float rounding) {
+    if (ctx) {
+        ctx->impl->canvas_rect_gradient(
+            prism::Rect{rect.x, rect.y, rect.width, rect.height},
+            prism::Color{top.r, top.g, top.b, top.a},
+            prism::Color{bottom.r, bottom.g, bottom.b, bottom.a}, rounding);
+    }
+}
+
 void prism_canvas_rect(prism_context* ctx, prism_rect rect, prism_color color,
                        float rounding, float thickness) {
     if (ctx) {
@@ -506,10 +529,10 @@ void prism_canvas_line(prism_context* ctx, float x0, float y0, float x1, float y
 }
 
 void prism_canvas_text(prism_context* ctx, float x, float y, const char* text,
-                       prism_color color) {
+                       prism_color color, float scale) {
     if (ctx) {
         ctx->impl->canvas_text({x, y}, text,
-                               prism::Color{color.r, color.g, color.b, color.a});
+                               prism::Color{color.r, color.g, color.b, color.a}, scale);
     }
 }
 
@@ -518,6 +541,29 @@ void prism_canvas_circle_filled(prism_context* ctx, float x, float y, float radi
     if (ctx) {
         ctx->impl->canvas_circle_filled({x, y}, radius,
                                         prism::Color{color.r, color.g, color.b, color.a});
+    }
+}
+
+void prism_canvas_circle(prism_context* ctx, float x, float y, float radius,
+                         prism_color color, float thickness) {
+    if (ctx) {
+        ctx->impl->canvas_circle({x, y}, radius,
+                                 prism::Color{color.r, color.g, color.b, color.a},
+                                 thickness);
+    }
+}
+
+void prism_canvas_arc(prism_context* ctx, float x, float y, float radius, float angle_min,
+                      float angle_max, prism_color color, float thickness) {
+    if (ctx) {
+        ctx->impl->canvas_arc({x, y}, radius, angle_min, angle_max,
+                              prism::Color{color.r, color.g, color.b, color.a}, thickness);
+    }
+}
+
+void prism_text_scaled(prism_context* ctx, const char* text, float scale) {
+    if (ctx) {
+        ctx->impl->text_scaled(text, scale);
     }
 }
 

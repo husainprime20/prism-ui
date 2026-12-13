@@ -247,7 +247,9 @@ uniform vec2 u_scale;
 uniform vec2 u_translate;
 void main() {
     v_uv = a_uv;
-    v_color = a_color;
+    // Vertex colors are packed 0xRRGGBBAA (Color::to_u32); the raw byte
+    // attribute yields (a,b,g,r) on little-endian, so swizzle back here.
+    v_color = a_color.wzyx;
     gl_Position = vec4(a_pos * u_scale + u_translate, 0.0, 1.0);
 })";
 
@@ -444,6 +446,9 @@ public:
         gl_.VertexAttribPointer(1, 2, GL_FLOAT, 0, sizeof(r::Vertex),
                                 reinterpret_cast<const void*>(sizeof(float) * 2));
         gl_.EnableVertexAttribArray(2);
+        // Color::to_u32() is 0xRRGGBBAA; the raw byte read yields
+        // (a,b,g,r) on little-endian.  The shared vertex shader swizzles
+        // back with a_color.wzyx — keep in sync with shaders/prism.vert.
         gl_.VertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, 1, sizeof(r::Vertex),
                                 reinterpret_cast<const void*>(sizeof(float) * 4));
         gl_.BindVertexArray(0);

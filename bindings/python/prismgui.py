@@ -361,11 +361,17 @@ _bind("prism_text", None, [c_void_p, c_char_p])
 _bind("prism_text_colored", None, [c_void_p, Color, c_char_p])
 _bind("prism_button", c_int32, [c_void_p, c_char_p])
 _bind("prism_button_sized", c_int32, [c_void_p, c_char_p, c_float, c_float])
+_bind("prism_invisible_button", c_int32, [c_void_p, c_char_p, c_float, c_float])
 _bind("prism_checkbox", c_int32, [c_void_p, c_char_p, POINTER(c_int32)])
 _bind(
     "prism_slider_float",
     c_int32,
     [c_void_p, c_char_p, POINTER(c_float), c_float, c_float, c_char_p],
+)
+_bind(
+    "prism_slider_float_sized",
+    c_int32,
+    [c_void_p, c_char_p, POINTER(c_float), c_float, c_float, c_float, c_char_p],
 )
 _bind("prism_input_text", c_int32, [c_void_p, c_char_p, c_char_p, c_size_t])
 _bind("prism_progress_bar", None, [c_void_p, c_float, c_float, c_char_p])
@@ -397,10 +403,14 @@ _bind("prism_set_cursor", None, [c_void_p, c_float, c_float])
 _bind("prism_get_cursor", None, [c_void_p, POINTER(c_float), POINTER(c_float)])
 _bind("prism_dummy", None, [c_void_p, c_float, c_float])
 _bind("prism_canvas_rect_filled", None, [c_void_p, Rect, Color, c_float])
+_bind("prism_canvas_rect_gradient", None, [c_void_p, Rect, Color, Color, c_float])
 _bind("prism_canvas_rect", None, [c_void_p, Rect, Color, c_float, c_float])
 _bind("prism_canvas_line", None, [c_void_p, c_float, c_float, c_float, c_float, Color, c_float])
-_bind("prism_canvas_text", None, [c_void_p, c_float, c_float, c_char_p, Color])
+_bind("prism_canvas_text", None, [c_void_p, c_float, c_float, c_char_p, Color, c_float])
 _bind("prism_canvas_circle_filled", None, [c_void_p, c_float, c_float, c_float, Color])
+_bind("prism_canvas_circle", None, [c_void_p, c_float, c_float, c_float, Color, c_float])
+_bind("prism_canvas_arc", None, [c_void_p, c_float, c_float, c_float, c_float, c_float, Color, c_float])
+_bind("prism_text_scaled", None, [c_void_p, c_char_p, c_float])
 _bind("prism_get_item_rect", Rect, [c_void_p])
 _bind("prism_is_item_hovered", c_int32, [c_void_p])
 _bind("prism_is_item_active", c_int32, [c_void_p])
@@ -581,6 +591,15 @@ class Context:
         )
         return v.value
 
+    def slider_sized(self, label: str, value: float, vmin: float, vmax: float,
+                     width: float, fmt: str = "%.2f") -> float:
+        v = c_float(value)
+        _lib.prism_slider_float_sized(
+            self._handle, label.encode("utf-8"), ctypes.byref(v), vmin, vmax,
+            width, fmt.encode()
+        )
+        return v.value
+
     def input_text(self, label: str, value: str, capacity: int = 256) -> str:
         buf = ctypes.create_string_buffer(value.encode("utf-8"), capacity)
         _lib.prism_input_text(self._handle, label.encode("utf-8"), buf, capacity)
@@ -669,6 +688,10 @@ class Context:
         return bool(_lib.prism_button_sized(self._handle, label.encode("utf-8"),
                                             width, height))
 
+    def invisible_button(self, str_id: str, width: float, height: float) -> bool:
+        return bool(_lib.prism_invisible_button(self._handle, str_id.encode("utf-8"),
+                                                width, height))
+
     # --- v3: typography ---
     def heading(self, text: str) -> None:
         _lib.prism_heading(self._handle, text.encode("utf-8"))
@@ -695,6 +718,10 @@ class Context:
                     color: Color, rounding: float = 0.0) -> None:
         _lib.prism_canvas_rect_filled(self._handle, Rect(x, y, w, h), color, rounding)
 
+    def rect_gradient(self, x: float, y: float, w: float, h: float,
+                      top: Color, bottom: Color, rounding: float = 0.0) -> None:
+        _lib.prism_canvas_rect_gradient(self._handle, Rect(x, y, w, h), top, bottom, rounding)
+
     def rect_border(self, x: float, y: float, w: float, h: float, color: Color,
                     rounding: float = 0.0, thickness: float = 1.0) -> None:
         _lib.prism_canvas_rect(self._handle, Rect(x, y, w, h), color, rounding, thickness)
@@ -703,11 +730,24 @@ class Context:
              color: Color, thickness: float = 1.0) -> None:
         _lib.prism_canvas_line(self._handle, x0, y0, x1, y1, color, thickness)
 
-    def canvas_text(self, x: float, y: float, text: str, color: Color) -> None:
-        _lib.prism_canvas_text(self._handle, x, y, text.encode("utf-8"), color)
+    def canvas_text(self, x: float, y: float, text: str, color: Color,
+                    scale: float = 1.0) -> None:
+        _lib.prism_canvas_text(self._handle, x, y, text.encode("utf-8"), color, scale)
+
+    def text_scaled(self, text: str, scale: float) -> None:
+        _lib.prism_text_scaled(self._handle, text.encode("utf-8"), scale)
 
     def circle_filled(self, x: float, y: float, radius: float, color: Color) -> None:
         _lib.prism_canvas_circle_filled(self._handle, x, y, radius, color)
+
+    def circle_outline(self, x: float, y: float, radius: float, color: Color,
+                       thickness: float = 1.0) -> None:
+        _lib.prism_canvas_circle(self._handle, x, y, radius, color, thickness)
+
+    def arc(self, x: float, y: float, radius: float, angle_min: float, angle_max: float,
+            color: Color, thickness: float = 2.0) -> None:
+        _lib.prism_canvas_arc(self._handle, x, y, radius, angle_min, angle_max,
+                              color, thickness)
 
     # --- output ---
     def draw_data(self) -> DrawData:
