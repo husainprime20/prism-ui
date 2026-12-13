@@ -76,10 +76,19 @@ DIM = Color(148, 163, 184, 255)
 
 THEMES = ["dark", "light", "void", "dracula", "nord", "emerald", "ember", "violet"]
 EFFECTS = ["none", "scanlines", "vignette", "noise", "crt"]
+# Built-in effect math as a custom shader.  GLSL for OpenGL/Vulkan paths,
+# HLSL for Direct3D 11 (fxc wants explicit splats: float3(g, g, g)).
 CUSTOM_GLSL = (
     "vec4 prism_effect(vec4 c, vec2 uv) {"
     " float g = dot(c.rgb, vec3(0.299, 0.587, 0.114));"
-    " return vec4(mix(c.rgb, vec3(g), 0.35) * vec3(1.06, 0.98, 1.10), c.a); }"
+    " return vec4(mix(c.rgb, vec3(g, g, g), 0.35)"
+    " * vec3(1.06, 0.98, 1.10), c.a); }"
+)
+CUSTOM_HLSL = (
+    "float4 prism_effect(float4 c, float2 uv) {"
+    " float g = dot(c.rgb, float3(0.299, 0.587, 0.114));"
+    " return float4(lerp(c.rgb, float3(g, g, g), 0.35)"
+    " * float3(1.06, 0.98, 1.10), c.a); }"
 )
 
 
@@ -450,14 +459,12 @@ class Stress:
                            0.8 + 0.2 * math.sin(self.now))
             self._hit("post_effect")
             if self.custom_on:
-                ui.custom_effect_glsl(CUSTOM_GLSL)
-                self._hit("custom_effect_glsl")
-                ui.custom_effect_hlsl(CUSTOM_GLSL.replace("vec4", "float4")
-                                      .replace("vec2", "float2")
-                                      .replace("vec3", "float3")
-                                      .replace("mix", "lerp")
-                                      .replace("dot", "dot"))
-                self._hit("custom_effect_hlsl")
+                if sys.platform.startswith("win"):
+                    ui.custom_effect_hlsl(CUSTOM_HLSL)
+                    self._hit("custom_effect_hlsl")
+                else:
+                    ui.custom_effect_glsl(CUSTOM_GLSL)
+                    self._hit("custom_effect_glsl")
             ui.card_end()
 
         ui.set_cursor(x, y + 186.0)

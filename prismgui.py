@@ -1210,8 +1210,20 @@ def run(draw, title: str = "PRISMGUI", width: int = 960, height: int = 600,
         if keep is False:
             break
         if device is not None:
-            device.render(ui)
-            device.present()
+            try:
+                device.render(ui)
+                device.present()
+            except RuntimeError as exc:
+                # A GPU pipeline failure must not kill the app: fall back to
+                # the software rasterizer for the rest of the session.
+                print(f"[prismgui] gpu render failed ({exc}); "
+                      f"falling back to software")
+                try:
+                    device.close()
+                except Exception:
+                    pass
+                device = None
+                win.present(bytes(ui.render(w, h)), w, h)
         else:
             win.present(bytes(ui.render(w, h)), w, h)
         if frame:
