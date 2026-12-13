@@ -90,6 +90,17 @@ struct Theme {
 
     // --- typography ---
     float font_size;
+
+    // --- v6: liquid glass / glassmorphism layer ---
+    // `glass` is the master intensity (0 = flat rendering - VOID keeps 0 so
+    // it matches the real app; every other theme layers glass on top).
+    float glass = 0.0f;        // 0..1 master amount of glass layering
+    float glass_alpha = 0.0f;  // frosted surface translucency (0..1)
+    float glass_blur = 0.0f;   // backdrop blur radius in px (software rasterizer)
+    float gloss = 0.0f;        // 0..1 specular highlight strength
+    float glass_edge = 0.0f;   // 0..1 rim-light strength
+    Color edge_light{};        // top rim / specular tint
+    Color glass_tint{};        // surface tint blended over the frosted backdrop
 };
 
 const Theme& theme_dark();
@@ -100,6 +111,8 @@ const Theme& theme_nord();
 const Theme& theme_emerald();
 const Theme& theme_ember();
 const Theme& theme_violet();
+const Theme& theme_aurora();  // liquid glass: deep indigo + cyan/violet glow
+const Theme& theme_frost();   // liquid glass: bright frosted white-blue
 const Theme& theme_by_name(const char* name); // falls back to dark
 
 // ---------------------------------------------------------------- easing ---

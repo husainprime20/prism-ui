@@ -150,6 +150,48 @@ void DrawList::add_poly_filled(const Vec2* points, size_t count, uint32_t rgba) 
     }
 }
 
+void DrawList::add_glass_panel(const Rect& rect, Color fill, float rounding,
+                               float blur) {
+    if (rect.empty() || fill.a <= 0.0f || clip_stack_.back().empty()) {
+        return;
+    }
+    ensure_command(kTextureIdGlass);
+    const uint32_t rgba = fill.to_u32();
+    auto push_v = [&](float x, float y) {
+        if (vertices.size() >= 65535u) {
+            return;
+        }
+        vertices.push_back({x, y, blur, 0.0f, rgba}); // u carries the blur radius
+    };
+    if (rounding <= 0.5f) {
+        const uint16_t base = uint16_t(vertices.size());
+        push_v(rect.x, rect.y);
+        push_v(rect.x + rect.width, rect.y);
+        push_v(rect.x + rect.width, rect.y + rect.height);
+        push_v(rect.x, rect.y + rect.height);
+        indices.push_back(base + 0);
+        indices.push_back(base + 1);
+        indices.push_back(base + 2);
+        indices.push_back(base + 0);
+        indices.push_back(base + 2);
+        indices.push_back(base + 3);
+        commands.back().index_count += 6;
+        return;
+    }
+    std::vector<Vec2> pts;
+    tessellate_rounded_rect(rect, rounding, pts);
+    const uint16_t base = uint16_t(vertices.size());
+    for (const Vec2& p : pts) {
+        push_v(p.x, p.y);
+    }
+    for (size_t i = 2; i < pts.size(); ++i) {
+        indices.push_back(base);
+        indices.push_back(base + uint16_t(i - 1));
+        indices.push_back(base + uint16_t(i));
+        commands.back().index_count += 3;
+    }
+}
+
 void DrawList::add_rect_filled(const Rect& rect, Color color, float rounding) {
     if (rect.empty() || color.a <= 0.0f) {
         return;

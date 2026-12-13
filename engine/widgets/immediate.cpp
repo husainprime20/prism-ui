@@ -142,11 +142,30 @@ void Context::draw_menu_popups() {
         return;
     }
     const Rect& pr = menu_bg_draw_;
+    const float G = theme_.glass;
+    if (G > 0.01f && theme_.glass_blur > 0.01f) {
+        overlay_.add_glass_panel(pr, theme_.glass_tint, 8.0f,
+                                 theme_.glass_blur * G);
+    }
     overlay_.add_rect_filled_gradient(pr, theme_.title_bg, theme_.panel_bg, 8.0f);
     overlay_.add_rect_filled(
-        pr, Color{theme_.panel_bg.r, theme_.panel_bg.g, theme_.panel_bg.b, 235},
+        pr, Color{theme_.panel_bg.r, theme_.panel_bg.g, theme_.panel_bg.b,
+                  G > 0.01f ? 0.78f : 0.92f},
         8.0f);
+    if (G > 0.01f) {
+        overlay_.add_rect_filled_gradient(
+            Rect{pr.x + 1.0f, pr.y + 1.0f, pr.width - 2.0f, pr.height * 0.4f},
+            Color{1.0f, 1.0f, 1.0f, 0.10f * theme_.gloss * G},
+            Color{1.0f, 1.0f, 1.0f, 0.0f}, 7.0f);
+    }
     overlay_.add_rect(pr, theme_.card_border, 8.0f);
+    if (G > 0.01f && theme_.glass_edge > 0.01f) {
+        overlay_.add_line({pr.x + 9.0f, pr.y + 2.0f},
+                          {pr.x + pr.width - 9.0f, pr.y + 2.0f},
+                          theme_.edge_light.with_alpha(
+                              theme_.edge_light.a * theme_.glass_edge * G),
+                          1.6f);
+    }
     const float lh = font_ ? font_->line_height() : 14.0f;
     for (const MenuItemDraw& item : menu_draws_) {
         if (item.hovered) {
@@ -1244,7 +1263,21 @@ bool Context::toggle(const char* label, bool* value) {
     const Rect pill{rect.x + rect.width - tw, rect.y + (h - th) * 0.5f, tw, th};
     const float t = anim_toward(item_id(label), *value);
     const Color track = mix(theme_.toggle_track, theme_.toggle_track_on, t);
-    draw_.add_rect_filled(pill, track, th * 0.5f);
+    const float G = theme_.glass;
+    if (G > 0.01f && t > 0.01f) {
+        // Liquid glass: luminous halo behind the engaged track.
+        draw_.add_rect_filled(pill.expand(2.5f),
+                              theme_.glow.with_alpha(theme_.glow.a * 0.55f * t),
+                              th * 0.5f + 2.5f);
+    }
+    if (G > 0.01f) {
+        draw_.add_rect_filled_gradient(
+            pill, mix(track, Color{1.0f, 1.0f, 1.0f, 0.13f},
+                      0.30f * theme_.gloss),
+            track, th * 0.5f);
+    } else {
+        draw_.add_rect_filled(pill, track, th * 0.5f);
+    }
     if (t > 0.02f) {
         draw_.add_rect_filled(Rect{pill.x, pill.y + th * 0.5f - th * 0.35f * t,
                                    pill.width * t, th * 0.7f * t},
@@ -1253,6 +1286,14 @@ bool Context::toggle(const char* label, bool* value) {
     const float kr = th * 0.5f - 2.5f;
     const float kx = pill.x + th * 0.5f + (tw - th) * t;
     draw_.add_circle_filled({kx, pill.y + th * 0.5f}, kr, theme_.toggle_knob);
+    if (G > 0.01f) {
+        // Glass knob: specular cap + soft rim.
+        draw_.add_circle_filled({kx - kr * 0.30f, pill.y + th * 0.5f - kr * 0.36f},
+                                kr * 0.44f,
+                                theme_.edge_light.with_alpha(
+                                    theme_.edge_light.a * theme_.gloss * 0.9f),
+                                14);
+    }
 
     if (label && *label) {
         const char *b, *e;
@@ -1286,8 +1327,15 @@ bool Context::segmented(const char* str_id, const char* const* items, int count,
         total += widths[static_cast<size_t>(i)];
     }
     const Rect rect{panel.cursor.x, panel.cursor.y, total, h};
-    draw_.add_rect_filled(rect, theme_.frame_bg, theme_.frame_rounding);
-    draw_.add_rect(rect, theme_.input_border, theme_.frame_rounding);
+    const float G = theme_.glass;
+    if (G > 0.01f) {
+        draw_.add_rect_filled_gradient(rect, theme_.frame_bg_hovered,
+                                       theme_.frame_bg, theme_.frame_rounding);
+        draw_.add_rect(rect, theme_.input_border, theme_.frame_rounding);
+    } else {
+        draw_.add_rect_filled(rect, theme_.frame_bg, theme_.frame_rounding);
+        draw_.add_rect(rect, theme_.input_border, theme_.frame_rounding);
+    }
 
     bool changed = false;
     float x = rect.x;
@@ -1298,8 +1346,21 @@ bool Context::segmented(const char* str_id, const char* const* items, int count,
         if (sel) {
             const Rect inner{seg.x + 2.5f, seg.y + 2.5f, seg.width - 5.0f,
                              seg.height - 5.0f};
+            if (G > 0.01f) {
+                draw_.add_rect_filled(inner.expand(1.5f),
+                                      theme_.glow.with_alpha(theme_.glow.a * 0.5f),
+                                      theme_.frame_rounding + 1.5f);
+            }
             draw_.add_rect_filled_gradient(inner, theme_.accent_top, theme_.accent,
                                            theme_.frame_rounding - 1.0f);
+            if (G > 0.01f) {
+                const float rr = theme_.frame_rounding - 1.0f;
+                draw_.add_rect_filled_gradient(
+                    Rect{inner.x + 1.0f, inner.y + 1.0f, inner.width - 2.0f,
+                         inner.height * 0.5f},
+                    Color{1.0f, 1.0f, 1.0f, 0.16f * theme_.gloss},
+                    Color{1.0f, 1.0f, 1.0f, 0.0f}, rr);
+            }
         }
         const Vec2 s = text_size(items[i]);
         draw_.add_text(*font_, {seg.x + (seg.width - s.x) * 0.5f,
@@ -1515,6 +1576,11 @@ void Context::spinner(const char* str_id, float radius, float thickness) {
     const Rect rect = row_rect(d);
     const Vec2 center{rect.x + r + thickness, rect.y + d * 0.5f};
     const float a0 = float(ui_time_) * 5.0f;
+    if (theme_.glass > 0.01f) {
+        draw_.add_arc(center, r, a0, a0 + 4.71f,
+                      theme_.glow.with_alpha(theme_.glow.a * 0.9f), 24,
+                      thickness + 3.0f);
+    }
     draw_.add_arc(center, r, a0, a0 + 4.71f, theme_.accent, 24, thickness);
     draw_.add_arc(center, r, a0 + 3.14f, a0 + 6.8f,
                   Color{theme_.accent.r, theme_.accent.g, theme_.accent.b, 0.35f}, 24,
@@ -1615,8 +1681,27 @@ bool Context::begin_card(const char* title, Vec2 size) {
     // Layered shadow + gradient body + hairline (the card look).
     draw_.add_rect_filled(Rect{rect.x + 2.0f, rect.y + 4.0f, rect.width, rect.height},
                           theme_.shadow_color, r);
+    const float G = theme_.glass;
+    if (G > 0.01f && theme_.glass_blur > 0.01f) {
+        draw_.add_glass_panel(rect, theme_.glass_tint, r,
+                              theme_.glass_blur * G);
+    }
     draw_.add_rect_filled_gradient(rect, theme_.card_bg_top, theme_.card_bg, r);
+    if (G > 0.01f) {
+        draw_.add_rect_filled_gradient(
+            Rect{rect.x + 1.0f, rect.y + 1.0f, rect.width - 2.0f,
+                 rect.height * 0.5f},
+            Color{1.0f, 1.0f, 1.0f, 0.10f * theme_.gloss * G},
+            Color{1.0f, 1.0f, 1.0f, 0.0f}, r - 1.0f);
+    }
     draw_.add_rect(rect, theme_.card_border, r);
+    if (G > 0.01f && theme_.glass_edge > 0.01f) {
+        draw_.add_line({rect.x + r + 1.0f, rect.y + 2.0f},
+                       {rect.x + rect.width - r - 1.0f, rect.y + 2.0f},
+                       theme_.edge_light.with_alpha(
+                           theme_.edge_light.a * theme_.glass_edge * G),
+                       1.6f);
+    }
     draw_.add_rect(Rect{rect.x + 1.0f, rect.y + 1.0f, rect.width - 2.0f,
                         rect.height - 2.0f},
                    Color{theme_.border_highlight.r, theme_.border_highlight.g,

@@ -302,6 +302,54 @@ void stamp_triangle(const r::Vertex& v0, const r::Vertex& v1, const r::Vertex& v
     }
 }
 
+// Frosted glass: separable box blur of the framebuffer region behind a
+// glass batch (kTextureIdGlass), then the translucent fill stamps on top.
+void frost_region(const RenderTarget& target, int x0, int y0, int x1, int y1,
+                  int radius) {
+    if (radius < 1 || x1 <= x0 || y1 <= y0) {
+        return;
+    }
+    const int stride = target.stride > 0 ? target.stride : target.width * 4;
+    const int w = x1 - x0;
+    const int h = y1 - y0;
+    std::vector<uint8_t> tmp(size_t(w) * size_t(h) * 4);
+    // Horizontal pass: framebuffer -> tmp.
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* row = target.rgba + size_t(y0 + y) * size_t(stride) + size_t(x0) * 4;
+        uint8_t* out = tmp.data() + size_t(y) * size_t(w) * 4;
+        for (int x = 0; x < w; ++x) {
+            const int a0 = std::max(0, x - radius);
+            const int a1 = std::min(w - 1, x + radius);
+            const int n = a1 - a0 + 1;
+            uint32_t s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+            for (int k = a0; k <= a1; ++k) {
+                const uint8_t* px = row + size_t(k) * 4;
+                s0 += px[0]; s1 += px[1]; s2 += px[2]; s3 += px[3];
+            }
+            uint8_t* o = out + size_t(x) * 4;
+            o[0] = uint8_t(s0 / n); o[1] = uint8_t(s1 / n);
+            o[2] = uint8_t(s2 / n); o[3] = uint8_t(s3 / n);
+        }
+    }
+    // Vertical pass: tmp -> framebuffer.
+    for (int y = 0; y < h; ++y) {
+        uint8_t* row = target.rgba + size_t(y0 + y) * size_t(stride) + size_t(x0) * 4;
+        const int b0 = std::max(0, y - radius);
+        const int b1 = std::min(h - 1, y + radius);
+        const int n = b1 - b0 + 1;
+        for (int x = 0; x < w; ++x) {
+            uint32_t s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+            for (int k = b0; k <= b1; ++k) {
+                const uint8_t* px = tmp.data() + (size_t(k) * size_t(w) + size_t(x)) * 4;
+                s0 += px[0]; s1 += px[1]; s2 += px[2]; s3 += px[3];
+            }
+            uint8_t* o = row + size_t(x) * 4;
+            o[0] = uint8_t(s0 / n); o[1] = uint8_t(s1 / n);
+            o[2] = uint8_t(s2 / n); o[3] = uint8_t(s3 / n);
+        }
+    }
+}
+
 void composite(const AccumBuffer& accum, const RenderTarget& target) {
     const int stride = target.stride > 0 ? target.stride : target.width * 4;
     // Composite only the written bounds (dirty tracking) - the rest of the
@@ -380,6 +428,29 @@ void render(const r::DrawList& list, const uint8_t* atlas_rgba, int atlas_width,
                     int(std::ceil(scissor.y + scissor.height)));
         const bool textured = cmd.texture_id == r::kTextureIdFontAtlas && atlas_rgba;
         const TexRef tex = textured ? atlas_tex : TexRef{};
+        if (cmd.texture_id == r::kTextureIdGlass) {
+            // Frost the backdrop under this batch, then stamp the fill.
+            int bx0 = 1 << 30, by0 = 1 << 30, bx1 = -(1 << 30), by1 = -(1 << 30);
+            float blur = 0.0f;
+            for (uint32_t i = 0; i < cmd.index_count; ++i) {
+                const uint32_t vi = list.indices[cmd.index_offset + i];
+                if (vi >= uint32_t(list.vertices.size())) {
+                    continue;
+                }
+                const r::Vertex& v = list.vertices[vi];
+                bx0 = std::min(bx0, int(std::floor(v.x * scale)));
+                bx1 = std::max(bx1, int(std::ceil(v.x * scale)));
+                by0 = std::min(by0, int(std::floor(v.y * scale)));
+                by1 = std::max(by1, int(std::ceil(v.y * scale)));
+                blur = std::max(blur, v.u);
+            }
+            const int rx0 = std::max(bx0, int(scissor.x));
+            const int ry0 = std::max(by0, int(scissor.y));
+            const int rx1 = std::min(bx1, int(std::ceil(scissor.x + scissor.width)));
+            const int ry1 = std::min(by1, int(std::ceil(scissor.y + scissor.height)));
+            frost_region(target, rx0, ry0, rx1, ry1,
+                         int(blur * std::max(1.0f, scale)));
+        }
         for (uint32_t i = 0; i + 3 <= cmd.index_count; i += 3) {
             const uint32_t base = cmd.index_offset + i;
             if (base + 2 >= uint32_t(list.indices.size())) {

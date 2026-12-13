@@ -17,7 +17,10 @@ marked. Benchmark numbers are from the author's machine (CPU rasterizer,
 - **Software rasterizer:** 4x rotated-grid supersampling, per-command
   accumulation with dirty-bounds tracking and per-row span culling
   (3.3x at 960x600: 254 -> 77 ms/frame; output byte-identical).
-- **Theming:** five built-in themes (dark, light, void, dracula, nord)
+- **Theming:** ten built-in themes (dark, light, void, dracula, nord, emerald,
+  ember, violet, aurora, frost) with a liquid-glass / glassmorphism surface
+  layer (backdrop blur, translucent tint, glossy highlight, rim light) —
+  `Theme.glass` scales it; void stays flat for pixel-exact legacy parity
   + runtime theming by property name (`theme_set_color/float`).
 - **Input:** hover/press/capture/release state machine, keyboard focus,
   text events, drag mechanics.
@@ -63,7 +66,7 @@ Immediate mode (68 behavior tests) + retained mode core.
   themes, effects, GPU device control.  `struct_size` negotiation.
 - **C++20** RAII wrapper + **Python** ctypes binding (no dependencies).
 - Examples: VOID-OPTIMIZER port (9 views, `--live`, `--gpu dx11|vk|gl|
-  software`), widget gallery (5 themes), cheat panel, demos.
+  software`), widget gallery (10 themes, per-theme wallpapers), cheat panel, demos.
 - CI: Linux + Windows build/test matrix (`.github/workflows/ci.yml`).
 - MIT license.
 

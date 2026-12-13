@@ -19,6 +19,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "bindings", "python"))
 import prismgui  # noqa: E402
+from prismgui import Color  # noqa: E402
 
 W, H = 1024.0, 880.0
 
@@ -41,7 +42,40 @@ class State:
         self.n1, self.n2, self.n3 = True, True, False
 
 
+WALLPAPERS = {
+    # theme: (top, bottom, blob colors as 0xRRGGBB)
+    "dark":    ((16, 18, 30), (10, 12, 22), [0x2b4a8f, 0x6d3fa0, 0x1d6e8f, 0x35407a]),
+    "light":   ((214, 224, 242), (188, 202, 228), [0x7aa5f5, 0xa78bfa, 0x5ec8e8, 0x8fa8e8]),
+    "dracula": ((28, 22, 44), (18, 14, 30), [0x8b5cf6, 0xec4899, 0x3b82f6, 0x6d28d9]),
+    "nord":    ((32, 40, 56), (22, 28, 40), [0x5e81ac, 0x88c0d0, 0x81a1c1, 0x5d7aa8]),
+    "emerald": ((12, 30, 28), (8, 20, 20), [0x10b981, 0x0ea5a4, 0x22c55e, 0x14866f]),
+    "ember":   ((36, 20, 18), (22, 12, 12), [0xf97316, 0xef4444, 0xf59e0b, 0xb45309]),
+    "violet":  ((26, 20, 48), (16, 12, 32), [0x8b5cf6, 0xd946ef, 0x6366f1, 0x4c1d95]),
+    "aurora":  ((16, 12, 42), (8, 8, 24), [0x22d3ee, 0xa78bfa, 0xf472b6, 0x3b82f6]),
+    "frost":   ((222, 232, 248), (196, 210, 234), [0x60a5fa, 0xa78bfa, 0x22d3ee, 0x93c5fd]),
+}
+
+
+def draw_wallpaper(ui, theme_name):
+    wp = WALLPAPERS.get(theme_name)
+    if wp is None or theme_name == "void":
+        return
+    top, bottom, blobs = wp
+    ui.rect_gradient(0, 0, W, H, Color(*top), Color(*bottom))
+    # Soft aurora blobs: concentric translucent discs read as glow.
+    spots = [(0.14, 0.18, 300), (0.88, 0.12, 260), (0.72, 0.88, 360),
+             (0.22, 0.80, 280), (0.52, 0.45, 420)]
+    for i, (fx, fy, r0) in enumerate(spots):
+        c = blobs[i % len(blobs)]
+        rr, gg, bb = (c >> 16) & 255, (c >> 8) & 255, c & 255
+        for k in range(4):
+            t = k / 4.0
+            ui.circle_filled(W * fx, H * fy, r0 * (1.0 - t * 0.55),
+                             Color(rr, gg, bb, 26 - k * 5))
+
+
 def draw_board(ui, st, now, theme_name):
+    draw_wallpaper(ui, theme_name)
     # Title block
     ui.label_sep("PRISMGUI  /  WIDGET GALLERY")
     ui.set_cursor(28, 62)
@@ -203,15 +237,16 @@ def run_live(theme_name):
     ui = prismgui.Context(theme=theme_name, dpi_scale=2.0)
     st = State()
     t0 = time.time()
-    themes = ["dark", "light", "void", "dracula", "nord"]
+    themes = ["dark", "light", "void", "dracula", "nord",
+                  "emerald", "ember", "violet", "aurora", "frost"]
     current = theme_name if theme_name in themes else "dark"
     while not win.should_close():
         events = win.poll_events()
         for ev in events:
             if ev.type == prismgui.PRISM_EVENT_KEY and ev.data.key.pressed:
                 code = ev.data.key.key
-                if ord("1") <= code <= ord("5"):
-                    current = themes[code - ord("1")]
+                if ord("1") <= code <= ord("9") or code == ord("0"):
+                    current = themes[(code - ord("1")) % 10]
                     ui.set_theme(current)
         now = time.time() - t0
         w, h = win.size()
@@ -235,7 +270,8 @@ def main():
     if args.live:
         run_live(args.theme)
     else:
-        for theme in ["dark", "light", "void", "dracula", "nord"]:
+        for theme in ["dark", "light", "void", "dracula", "nord", "emerald",
+                      "ember", "violet", "aurora", "frost"]:
             render_theme(theme, args.out)
 
 

@@ -28,6 +28,10 @@ struct DrawCmd {
 
 constexpr uint32_t kTextureIdSolid = 0;
 constexpr uint32_t kTextureIdFontAtlas = 1;
+// Glass surface marker: GPU backends treat it as the solid/white texture
+// (a translucent fill), while the software rasterizer frosts the backdrop
+// behind the batch first (blur radius travels in the vertices' u channel).
+constexpr uint32_t kTextureIdGlass = 2;
 
 class Font;
 
@@ -58,6 +62,11 @@ public:
 
     // Shape primitives.  `rounding` is a corner radius in pixels.
     void add_rect_filled(const Rect& rect, Color color, float rounding = 0.0f);
+    // Frosted-glass surface: the software rasterizer blurs the backdrop
+    // behind this rect (radius `blur`, 0 = plain translucent fill) before
+    // blending `fill` on top.  GPU backends render the translucent fill.
+    void add_glass_panel(const Rect& rect, Color fill, float rounding,
+                         float blur);
     // Vertical two-color gradient fill (rounded via tessellation).
     void add_rect_filled_gradient(const Rect& rect, Color top, Color bottom,
                                   float rounding = 0.0f);

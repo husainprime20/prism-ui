@@ -44,8 +44,8 @@ float ease_smooth(float t) {
 
 } // namespace
 
-void Painter::elevated_panel(const Rect& rect, float rounding) const {
-    // Soft drop shadow: concentric rounded rects with a slight downward bias.
+void Painter::soft_shadow(const Rect& rect, float rounding) const {
+    // Exactly the historical shadow (VOID keeps its flat look byte-for-byte).
     const Color& sh = theme_.shadow;
     for (int i = 4; i >= 1; --i) {
         Rect r = rect.expand(float(i) * 2.2f);
@@ -53,11 +53,58 @@ void Painter::elevated_panel(const Rect& rect, float rounding) const {
         draw_.add_rect_filled(r, sh.with_alpha(sh.a * (0.085f * float(5 - i))),
                               rounding + float(i) * 2.2f);
     }
-    // Layered surface: gradient body + outer border + inner top highlight.
-    draw_.add_rect_filled_gradient(rect, theme_.panel_bg_top, theme_.panel_bg, rounding);
+}
+
+void Painter::gloss_top(const Rect& rect, float rounding, float strength) const {
+    if (strength <= 0.01f || rect.height < 6.0f) {
+        return;
+    }
+    // Specular band across the top half, fading downward.
+    const float gh = rect.height * 0.52f;
+    draw_.add_rect_filled_gradient(
+        Rect{rect.x + 1.0f, rect.y + 1.0f, rect.width - 2.0f, gh},
+        Color{1.0f, 1.0f, 1.0f, 0.16f * strength},
+        Color{1.0f, 1.0f, 1.0f, 0.0f},
+        std::max(0.0f, rounding - 1.0f));
+}
+
+void Painter::rim_light(const Rect& rect, float rounding) const {
+    const float G = theme_.glass;
     draw_.add_rect(rect, theme_.border, rounding, 1.0f);
     draw_.add_rect(rect.expand(-1.0f), theme_.border_highlight,
                    std::max(0.0f, rounding - 1.0f), 1.0f);
+    if (G > 0.01f && theme_.glass_edge > 0.01f) {
+        // Liquid-glass top rim: a bright specular edge line.
+        const float inset = rounding > 2.0f ? 2.0f : 1.0f;
+        const float y = rect.y + inset;
+        const Color rim = theme_.edge_light.with_alpha(
+            theme_.edge_light.a * theme_.glass_edge * G);
+        draw_.add_line({rect.x + rounding + 1.0f, y},
+                       {rect.x + rect.width - rounding - 1.0f, y}, rim, 1.6f);
+    }
+}
+
+void Painter::glass_surface(const Rect& rect, float rounding, Color top,
+                            Color bottom) const {
+    const float G = theme_.glass;
+    soft_shadow(rect, rounding);
+    if (G > 0.01f && theme_.glass_blur > 0.01f) {
+        // Frost the backdrop, then lay the translucent tint over it.
+        draw_.add_glass_panel(rect, theme_.glass_tint, rounding,
+                              theme_.glass_blur * G);
+        top = top.with_alpha(top.a * (1.0f - 0.5f * theme_.glass_alpha * G));
+        bottom = bottom.with_alpha(
+            bottom.a * (1.0f - 0.5f * theme_.glass_alpha * G));
+    }
+    draw_.add_rect_filled_gradient(rect, top, bottom, rounding);
+    if (G > 0.01f) {
+        gloss_top(rect, rounding, theme_.gloss * G * 0.7f);
+    }
+    rim_light(rect, rounding);
+}
+
+void Painter::elevated_panel(const Rect& rect, float rounding) const {
+    glass_surface(rect, rounding, theme_.panel_bg_top, theme_.panel_bg);
 }
 
 void Painter::panel_background(const Rect& panel, const char* title, bool focused) const {
@@ -100,6 +147,13 @@ void Painter::button(const Rect& rect, const char* label, bool hovered, bool hel
     }
     const float press = ease_smooth(active_t);
 
+    // Liquid glass: soft accent glow behind the button on hover.
+    if (theme_.glass > 0.01f && hover_t > 0.01f) {
+        draw_.add_rect_filled(rect.expand(3.0f),
+                              theme_.glow.with_alpha(theme_.glow.a * 0.5f *
+                                                     ease_smooth(hover_t)),
+                              theme_.frame_rounding + 3.0f);
+    }
     // Layered fill: gradient body that lifts on hover, presses on hold.
     Color top = mix(theme_.button_top, mix(theme_.button_top, theme_.button_hovered, 0.85f),
                     hover_t);
@@ -107,6 +161,10 @@ void Painter::button(const Rect& rect, const char* label, bool hovered, bool hel
     top = mix(top, theme_.button_active, press);
     bottom = mix(bottom, theme_.button_active, press);
     draw_.add_rect_filled_gradient(rect, top, bottom, theme_.frame_rounding);
+    if (theme_.glass > 0.01f) {
+        gloss_top(rect, theme_.frame_rounding,
+                  theme_.gloss * theme_.glass * (1.0f - press * 0.5f));
+    }
 
     // Boundaries: outer border (accent on hover) + inner top highlight.
     const Color border = mix(mix(theme_.border, theme_.accent_hover, hover_t * 0.9f),
@@ -139,7 +197,15 @@ void Painter::checkbox_box(const Rect& box, bool checked, bool hovered, bool hel
                     theme_.accent_top, t);
     Color bottom = mix(mix(theme_.frame_bg, theme_.frame_bg_active, held ? 1.0f : 0.0f),
                        theme_.accent, t);
+    if (theme_.glass > 0.01f && t > 0.01f) {
+        draw_.add_rect_filled(box.expand(2.5f),
+                              theme_.glow.with_alpha(theme_.glow.a * 0.6f * t),
+                              rounding + 2.5f);
+    }
     draw_.add_rect_filled_gradient(box, top, bottom, rounding);
+    if (theme_.glass > 0.01f) {
+        gloss_top(box, rounding, theme_.gloss * theme_.glass * 0.6f);
+    }
 
     // Boundary: brightens toward accent while checked / hovered.
     const Color border = mix(mix(theme_.input_border, theme_.accent_hover, hover_t * 0.8f),
@@ -194,10 +260,23 @@ void Painter::slider_track(const Rect& track, float fraction, const char* value_
     const float cx = track.x + fill_w;
     const float cy = track.y + track.height * 0.5f;
     const float r = track.height * (0.40f + 0.10f * hover_t + 0.07f * act);
+    if (theme_.glass > 0.01f) {
+        const float g = ease_smooth(hover_t * 0.6f + act * 0.8f);
+        draw_.add_circle_filled({cx, cy}, r + 3.5f + 2.0f * g,
+                                theme_.glow.with_alpha(theme_.glow.a * (0.35f + 0.55f * g)),
+                                20);
+    }
     draw_.add_circle_filled({cx, cy}, r + 1.6f,
                             theme_.shadow.with_alpha(theme_.shadow.a * 1.7f), 20);
     draw_.add_circle_filled({cx, cy}, r + 0.8f, theme_.slider_grab_border, 20);
     draw_.add_circle_filled({cx, cy}, r, theme_.slider_grab, 20);
+    if (theme_.glass > 0.01f) {
+        // Glass knob: bright specular cap.
+        draw_.add_circle_filled({cx - r * 0.32f, cy - r * 0.36f}, r * 0.42f,
+                                theme_.edge_light.with_alpha(
+                                    theme_.edge_light.a * theme_.gloss * 0.9f),
+                                16);
+    }
 
     if (value_text && *value_text) {
         const Vec2 ts = font_.measure(value_text);
@@ -213,7 +292,17 @@ void Painter::input_frame(const Rect& rect, const char* text_begin, const char* 
     if (focus_t < 0.0f) {
         focus_t = focused ? 1.0f : 0.0f;
     }
+    if (theme_.glass > 0.01f && focus_t > 0.01f) {
+        draw_.add_rect_filled(rect.expand(2.5f),
+                              theme_.glow.with_alpha(theme_.glow.a * 0.5f *
+                                                     ease_smooth(focus_t)),
+                              theme_.frame_rounding + 2.5f);
+    }
     draw_.add_rect_filled(rect, theme_.input_bg, theme_.frame_rounding);
+    if (theme_.glass > 0.01f) {
+        gloss_top(rect, theme_.frame_rounding,
+                  theme_.gloss * theme_.glass * 0.5f);
+    }
     const Color border = mix(theme_.input_border, theme_.accent, ease_smooth(focus_t));
     draw_.add_rect(rect, border, theme_.frame_rounding,
                    theme_.frame_border_size + (1.5f - theme_.frame_border_size) * focus_t);
@@ -240,6 +329,15 @@ void Painter::progress_bar(const Rect& rect, float fraction, const char* overlay
     if (w > 0.5f) {
         draw_.add_rect_filled_gradient(Rect{rect.x, rect.y, w, rect.height},
                                        theme_.accent_top, theme_.progress_fill, rounding);
+        if (theme_.glass > 0.01f) {
+            gloss_top(Rect{rect.x, rect.y, w, rect.height}, rounding,
+                      theme_.gloss * theme_.glass);
+            // Luminous leading edge.
+            draw_.add_circle_filled({rect.x + w, rect.y + rect.height * 0.5f},
+                                    rect.height * 0.42f,
+                                    theme_.glow.with_alpha(theme_.glow.a * 0.75f),
+                                    16);
+        }
     }
     if (overlay && *overlay) {
         const Vec2 ts = font_.measure(overlay);
@@ -270,6 +368,10 @@ void Painter::ring_gauge(const Rect& rect, float fraction, const char* caption,
     // Track + value arc (12 o'clock, clockwise).
     draw_.add_circle(center, radius, theme_.slider_track, 48, 3.0f);
     if (f > 0.002f) {
+        if (theme_.glass > 0.01f) {
+            draw_.add_arc(center, radius, 0.0f, f * 6.2831853f,
+                          theme_.glow.with_alpha(theme_.glow.a * 0.9f), 48, 6.0f);
+        }
         draw_.add_arc(center, radius, 0.0f, f * 6.2831853f, theme_.accent, 48, 3.0f);
     }
     if (caption && *caption) {
@@ -313,9 +415,15 @@ void Painter::metric_card(const Rect& rect, const char* label, const char* value
                           const char* unit, float hover_t) const {
     const float hov = ease_smooth(hover_t);
     const Color top = mix(theme_.panel_bg_top, theme_.button_top, hov * 0.6f);
-    draw_.add_rect_filled_gradient(rect, top, theme_.panel_bg, theme_.window_rounding);
-    draw_.add_rect(rect, mix(theme_.border, theme_.border_highlight, hov),
-                   theme_.window_rounding);
+    if (theme_.glass > 0.01f) {
+        glass_surface(rect, theme_.window_rounding, top, theme_.panel_bg);
+        draw_.add_rect(rect, mix(theme_.border, theme_.border_highlight, hov),
+                       theme_.window_rounding);
+    } else {
+        draw_.add_rect_filled_gradient(rect, top, theme_.panel_bg, theme_.window_rounding);
+        draw_.add_rect(rect, mix(theme_.border, theme_.border_highlight, hov),
+                       theme_.window_rounding);
+    }
     // Label: tracked small caps.
     if (label && *label) {
         draw_.add_text(font_, {rect.x + 12.0f, rect.y + 10.0f}, theme_.text_dim, label,
@@ -341,6 +449,9 @@ void Painter::scrollbar(const Rect& track, float thumb01, float thumb_size01,
     const Rect thumb{track.x, y, track.width, h};
     draw_.add_rect_filled(thumb, mix(theme_.slider_grab, theme_.accent, hov * 0.5f),
                           thumb.width * 0.5f);
+    if (theme_.glass > 0.01f) {
+        gloss_top(thumb, thumb.width * 0.5f, theme_.gloss * theme_.glass * 0.5f);
+    }
 }
 
 void Painter::tab_button(const Rect& rect, const char* label, bool active, float hover_t,
@@ -348,10 +459,17 @@ void Painter::tab_button(const Rect& rect, const char* label, bool active, float
     const float hov = ease_smooth(hover_t);
     const float act = ease_smooth(active_t);
     if (act > 0.002f || hov > 0.002f) {
-        draw_.add_rect_filled(rect, mix(Color{theme_.button.r, theme_.button.g,
-                                              theme_.button.b, 0.0f},
-                                        theme_.frame_bg_hovered, hov * 0.8f + act * 0.5f),
-                              theme_.frame_rounding);
+        const Color base = mix(Color{theme_.button.r, theme_.button.g,
+                                     theme_.button.b, 0.0f},
+                               theme_.frame_bg_hovered, hov * 0.8f + act * 0.5f);
+        if (theme_.glass > 0.01f) {
+            draw_.add_rect_filled_gradient(rect, mix(base, theme_.button_top, act * 0.7f),
+                                           base, theme_.frame_rounding);
+            gloss_top(rect, theme_.frame_rounding,
+                      theme_.gloss * theme_.glass * (0.35f + 0.65f * act));
+        } else {
+            draw_.add_rect_filled(rect, base, theme_.frame_rounding);
+        }
     }
     const Vec2 sz = font_.measure(label);
     const Vec2 pos{rect.x + (rect.width - sz.x) * 0.5f,
@@ -382,7 +500,15 @@ void Painter::toast_card(const Rect& rect, int kind, const char* message,
     bg.a = alpha;
     Color bd = theme_.border;
     bd.a = alpha;
+    if (theme_.glass > 0.01f && theme_.glass_blur > 0.01f) {
+        draw_.add_glass_panel(rect, theme_.glass_tint.with_alpha(
+                                theme_.glass_tint.a * alpha), theme_.window_rounding,
+                              theme_.glass_blur * theme_.glass);
+    }
     draw_.add_rect_filled_gradient(rect, bg, theme_.panel_bg_top, theme_.window_rounding);
+    if (theme_.glass > 0.01f) {
+        gloss_top(rect, theme_.window_rounding, theme_.gloss * theme_.glass * 0.7f);
+    }
     draw_.add_rect(rect, bd, theme_.window_rounding);
     const Rect strip{rect.x, rect.y + 6.0f, 3.0f, rect.height - 12.0f};
     draw_.add_rect_filled(strip, stripe, 1.5f);
@@ -402,20 +528,32 @@ void Painter::popup_frame(const Rect& rect, float open_t) const {
     draw_.add_rect_filled(shadow, Color{theme_.shadow.r, theme_.shadow.g, theme_.shadow.b,
                                         theme_.shadow.a * 0.5f},
                           theme_.window_rounding);
+    if (theme_.glass > 0.01f && theme_.glass_blur > 0.01f) {
+        draw_.add_glass_panel(rect, theme_.glass_tint, theme_.window_rounding,
+                              theme_.glass_blur * theme_.glass);
+    }
     draw_.add_rect_filled_gradient(rect, theme_.panel_bg_top, theme_.panel_bg,
                                    theme_.window_rounding);
-    draw_.add_rect(rect, theme_.border, theme_.window_rounding);
-    draw_.add_rect(rect.expand(-1.0f), Color{theme_.border_highlight.r,
-                                             theme_.border_highlight.g,
-                                             theme_.border_highlight.b, 0.4f},
-                   theme_.window_rounding);
+    if (theme_.glass > 0.01f) {
+        gloss_top(rect, theme_.window_rounding, theme_.gloss * theme_.glass * 0.8f);
+    }
+    rim_light(rect, theme_.window_rounding);
 }
 
 void Painter::radio_dot(const Rect& box, bool active, float t) const {
     const float a = ease_smooth(t < 0.0f ? (active ? 1.0f : 0.0f) : t);
     const Vec2 c{box.x + box.width * 0.5f, box.y + box.height * 0.5f};
     const float r = box.width * 0.5f;
+    if (theme_.glass > 0.01f && a > 0.01f) {
+        draw_.add_circle_filled(c, r + 2.5f,
+                                theme_.glow.with_alpha(theme_.glow.a * 0.55f * a), 24);
+    }
     draw_.add_circle_filled(c, r, mix(theme_.frame_bg, theme_.accent, a * 0.25f), 24);
+    if (theme_.glass > 0.01f) {
+        draw_.add_circle_filled({c.x - r * 0.3f, c.y - r * 0.34f}, r * 0.32f,
+                                theme_.edge_light.with_alpha(
+                                    theme_.edge_light.a * theme_.gloss * 0.7f), 12);
+    }
     draw_.add_circle(c, r - 0.5f, mix(theme_.input_border, theme_.accent, a), 24, 1.2f);
     if (a > 0.01f) {
         draw_.add_circle_filled(c, r * 0.45f * (0.6f + 0.4f * a),

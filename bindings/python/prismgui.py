@@ -188,10 +188,12 @@ class Rect(Structure):
 
 
 class Color(Structure):
+    """RGBA color.  Accepts the friendly 0..255 component convention used
+    throughout the demos and converts to the C ABI's normalized [0, 1]."""
     _fields_ = [("r", c_float), ("g", c_float), ("b", c_float), ("a", c_float)]
 
-    def __init__(self, r: float = 0.0, g: float = 0.0, b: float = 0.0, a: float = 1.0):
-        super().__init__(r, g, b, a)
+    def __init__(self, r: float = 0.0, g: float = 0.0, b: float = 0.0, a: float = 255.0):
+        super().__init__(r / 255.0, g / 255.0, b / 255.0, a / 255.0)
 
 
 class _EventMouseMove(Structure):
@@ -834,7 +836,7 @@ class Context:
         _lib.prism_card_end(self._handle)
 
     def theme_color(self, name: str, r: float, g: float, b: float,
-                    a: float = 1.0) -> None:
+                    a: float = 255.0) -> None:
         _lib.prism_theme_set_color(self._handle, name.encode("utf-8"), Color(r, g, b, a))
 
     def theme_float(self, name: str, value: float) -> None:

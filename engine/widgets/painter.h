@@ -69,6 +69,15 @@ public:
                             const char** text_end);
 
 private:
+    // --- liquid-glass layer (scaled by theme_.glass; 0 = flat) ---
+    void soft_shadow(const Rect& rect, float rounding) const;
+    // Frosted backdrop + translucent gradient + rim + gloss.
+    void glass_surface(const Rect& rect, float rounding, Color top,
+                       Color bottom) const;
+    void gloss_top(const Rect& rect, float rounding, float strength) const;
+    // Outer border + inner highlight (always), top rim-light when glass > 0.
+    void rim_light(const Rect& rect, float rounding) const;
+
     r::DrawList& draw_;
     const r::Font& font_;
     const Theme& theme_;

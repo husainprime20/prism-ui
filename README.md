@@ -4,8 +4,8 @@
 
 *A universal, cross-language GUI framework — C++20 core, stable C ABI,
 immediate + retained modes, GPU backends (OpenGL, Vulkan, Direct3D 11),
-software rasterizer, 8 designer themes, animated modern widgets, menus,
-trees and tables.*
+software rasterizer, 10 designer themes with liquid-glass / glassmorphism
+surfaces, animated modern widgets, menus, trees and tables.*
 
 A universal, cross-language GUI framework with a C++20 engine core, a
 stable C ABI, immediate *and* retained programming models, portable
