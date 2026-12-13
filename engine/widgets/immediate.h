@@ -111,6 +111,38 @@ public:
     void metric(const char* label, const char* value, const char* unit,
                 float width = 0.0f);
 
+    // --- v4 widgets: modern controls ---
+    bool toggle(const char* label, bool* value); // pill switch, label left
+    bool segmented(const char* str_id, const char* const* items, int count,
+                   int* current); // segmented control
+    bool drag_float(const char* label, float* value, float speed, float v_min,
+                    float v_max, const char* fmt = nullptr); // drag scalar
+    bool slider_int(const char* label, int* value, int v_min, int v_max);
+    bool slider_vertical(const char* str_id, float* value, float v_min, float v_max,
+                         float width, float height, const char* fmt = nullptr);
+    bool slider_range(const char* label, float* v_lo, float* v_hi, float v_min,
+                      float v_max, const char* fmt = nullptr); // double grab
+    void spinner(const char* str_id, float radius = 10.0f, float thickness = 3.0f);
+    void label_separator(const char* text); // tracked caps + trailing rule
+    bool button_variant(const char* label, int variant, Vec2 size = {});
+    // 0 normal, 1 primary (accent gradient), 2 danger, 3 success, 4 outline
+    bool begin_card(const char* title, Vec2 size); // title "" = bare card
+    void end_card();
+    // Runtime theming — mutates this context's active Theme copy.
+    void theme_set_color(const char* name, Color color);
+    void theme_set_float(const char* name, float value);
+
+    // --- post effects (screen-space shader pass) ---
+    // "none" | "scanlines" | "vignette" | "noise" | "crt".  strength 0..1.
+    void set_post_effect(const char* name, float strength = 1.0f);
+    // Custom effect hook (advanced): `source` must define
+    //   vec4 prism_effect(vec4 color, vec2 screen_pos);
+    // GL compiles it at pipeline setup; Vulkan/DX11 need their own hooks
+    // (set_custom_effect_spirv).  Pass nullptr to clear.  The string is
+    // copied; it must be valid ASCII GLSL.
+    void set_custom_effect_glsl(const char* source);
+    void set_custom_effect_spirv(const void* words, size_t word_bytes);
+
     // --- v3: typography ---
     void heading(const char* text);
     void micro(const char* text); // tracked small caps
@@ -260,6 +292,14 @@ private:
     std::vector<ScrollFrame> scroll_stack_;
     std::unordered_map<uint32_t, TabState> tabs_;
     std::vector<TabFrame> tab_stack_;
+    // v4: drag-slider last positions, range-grab selection, card frames.
+    std::unordered_map<uint32_t, float> widget_aux_;
+    // post-effect state (flushed into draw_ at end_frame)
+    int post_effect_id_ = 0;
+    float post_effect_strength_ = 1.0f;
+    std::string custom_shader_;
+    const void* custom_spirv_ = nullptr;
+    size_t custom_spirv_size_ = 0;
     std::unordered_map<uint32_t, ComboState> combos_;
     std::unordered_map<uint32_t, float> modal_heights_;
     std::vector<ToastItem> toasts_;

@@ -37,6 +37,19 @@ public:
     std::vector<uint16_t> indices;
     std::vector<DrawCmd> commands;
 
+    // --- post effect (screen-space, applied in the fragment shader) ---
+    // 0 none, 1 scanlines, 2 vignette, 3 noise, 4 crt.  Strength 0..1.
+    int post_effect_id = 0;
+    float post_effect_strength = 1.0f;
+    float post_effect_time = 0.0f;
+    // Optional custom effect hook (advanced): GL accepts a GLSL function
+    // `vec4 prism_effect(vec4 color, vec2 screen_pos)` source; Vulkan accepts
+    // precompiled SPIR-V for the fragment stage; the software backend
+    // ignores custom code.  Owned by the caller (must outlive the frame).
+    const char* custom_shader = nullptr;
+    const void* custom_spirv = nullptr;
+    size_t custom_spirv_size = 0;
+
     // Clears all geometry and resets the clip stack to `clip_rect`.
     void reset(const Rect& clip_rect);
     void push_clip_rect(const Rect& clip_rect);

@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""PRISMGUI widget gallery - the v4 control set across all built-in themes.
+
+Renders a showcase board of every modern control (gradient buttons, pill
+toggles, segmented control, drag scalar, sliders incl. vertical + range,
+spinner, cards, data viz) with the built-in designer themes.
+
+    python gallery.py --out DIR          render all themes to PNG
+    python gallery.py --live --theme void
+"""
+
+import argparse
+import math
+import os
+import random
+import sys
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "bindings", "python"))
+import prismgui  # noqa: E402
+
+W, H = 1024.0, 760.0
+
+
+class State:
+    def __init__(self):
+        self.toggle_on = True
+        self.toggle_off = False
+        self.ambient = True
+        self.seg = 1
+        self.int_val = 42
+        self.gain = 0.65
+        self.range_lo, self.range_hi = 22.0, 74.0
+        self.vert = 0.55
+        self.check = True
+        self.radio_a = True
+        self.radio_b = False
+        self.telemetry = [random.uniform(8, 15) for _ in range(64)]
+
+
+def draw_board(ui, st, now, theme_name):
+    # Title block
+    ui.label_sep("PRISMGUI  /  WIDGET GALLERY")
+    ui.set_cursor(28, 62)
+    ui.text_scaled(f"Controls - {theme_name}", 1.9)
+    ui.set_cursor(28, 112)
+    ui.text("Gradient buttons, pill toggles, segmented controls, drag scalars,")
+    ui.set_cursor(28, 132)
+    ui.text("sliders, spinners, cards and live data - all themed at runtime.")
+
+    # ── Row 1: buttons + toggles ──
+    y = 176.0
+    ui.set_cursor(28, y)
+    if ui.card_begin("BUTTONS", 300.0, 210.0):
+        ui.set_cursor(46, y + 56)
+        ui.button_variant("Primary", 1)
+        ui.same_line(10.0)
+        ui.button_variant("Danger", 2)
+        ui.set_cursor(46, y + 96)
+        ui.button_variant("Success", 3)
+        ui.same_line(10.0)
+        ui.button_variant("Outline", 4)
+        ui.set_cursor(46, y + 136)
+        ui.button("Standard")
+        ui.same_line(10.0)
+        ui.spinner("##load", 10.0, 3.0)
+        ui.card_end()
+
+    ui.set_cursor(352, y)
+    if ui.card_begin("TOGGLES", 300.0, 210.0):
+        ui.set_cursor(370, y + 52)
+        st.ambient = ui.toggle("AMBIENT", st.ambient)
+        ui.set_cursor(370, y + 88)
+        st.toggle_on = ui.toggle("Motion", st.toggle_on)
+        ui.set_cursor(370, y + 124)
+        st.toggle_off = ui.toggle("Bloom", st.toggle_off)
+        ui.set_cursor(370, y + 160)
+        st.check = ui.checkbox("Safety rails", st.check)
+        ui.card_end()
+
+    ui.set_cursor(676, y)
+    if ui.card_begin("SEGMENTED", 320.0, 210.0):
+        ui.set_cursor(694, y + 56)
+        st.seg = ui.segmented("##seg", ["LOW", "MED", "HIGH", "ULTRA"], st.seg)
+        ui.set_cursor(694, y + 100)
+        st.radio_a = ui.radio("Balanced", st.radio_a)
+        ui.set_cursor(694, y + 132)
+        st.radio_b = ui.radio("Aggressive", st.radio_b)
+        ui.set_cursor(694, y + 166)
+        ui.label_sep("RISK")
+        ui.card_end()
+
+    # ── Row 2: sliders ──
+    y2 = 412.0
+    ui.set_cursor(28, y2)
+    if ui.card_begin("SLIDERS & DRAG", 460.0, 230.0):
+        ui.set_cursor(46, y2 + 54)
+        st.gain = ui.slider_sized("Gain", st.gain, 0.0, 1.0, 300.0)
+        ui.set_cursor(46, y2 + 92)
+        st.int_val = ui.slider_int("Count", st.int_val, 0, 100)
+        ui.set_cursor(46, y2 + 130)
+        st.range_lo, st.range_hi = ui.slider_range(
+            "Band", st.range_lo, st.range_hi, 0.0, 100.0)
+        ui.set_cursor(46, y2 + 168)
+        st.gain = ui.drag("Boost", st.gain, 0.002, 0.0, 1.0)
+        ui.set_cursor(360, y2 + 56)
+        st.vert = ui.slider_vertical("##vert", st.vert, 0.0, 1.0, 30.0, 140.0)
+        ui.set_cursor(412, y2 + 60)
+        ui.text("vertical")
+        ui.set_cursor(412, y2 + 84)
+        ui.text(f"{st.vert:.2f}")
+        ui.card_end()
+
+    ui.set_cursor(512, y2)
+    if ui.card_begin("DATA", 484.0, 230.0):
+        ui.set_cursor(530, y2 + 52)
+        ui.ring_gauge(min(1.0, st.gain), 88.0, f"{st.gain * 100:.0f}", "LOAD")
+        ui.set_cursor(650, y2 + 52)
+        ui.metric("FRAME", "4.2", "ms", 160.0)
+        ui.set_cursor(650, y2 + 130)
+        ui.sparkline(st.telemetry, width=200.0, height=52.0)
+        ui.set_cursor(870, y2 + 52)
+        ui.progress_bar(min(1.0, st.int_val / 100.0), 96.0, f"{st.int_val}%")
+        ui.set_cursor(870, y2 + 92)
+        ui.progress_bar(0.42, 96.0)
+        ui.set_cursor(870, y2 + 132)
+        ui.text("live telemetry")
+        ui.card_end()
+
+
+def render_theme(theme_name, out_dir):
+    st = State()
+    ui = prismgui.Context(theme=theme_name, dpi_scale=2.0)
+    os.makedirs(out_dir, exist_ok=True)
+    now = 1.0
+    ui.begin_frame(W, H, time_seconds=now)
+    draw_board(ui, st, now, theme_name)
+    ui.end_frame()
+    buf = ui.render(int(W), int(H))
+    path = os.path.join(out_dir, f"gallery_{theme_name}.png")
+    prismgui.write_png(path, bytes(buf), int(W), int(H))
+    print("wrote", path)
+
+
+def run_live(theme_name):
+    win = prismgui.PlatformWindow(title="PRISMGUI gallery", width=int(W),
+                                  height=int(H), resizable=True, high_dpi=True)
+    ui = prismgui.Context(theme=theme_name, dpi_scale=2.0)
+    st = State()
+    t0 = time.time()
+    themes = ["dark", "light", "void", "dracula", "nord"]
+    current = theme_name if theme_name in themes else "dark"
+    while not win.should_close():
+        events = win.poll_events()
+        for ev in events:
+            if ev.type == prismgui.PRISM_EVENT_KEY and ev.data.key.pressed:
+                code = ev.data.key.key
+                if ord("1") <= code <= ord("5"):
+                    current = themes[code - ord("1")]
+                    ui.set_theme(current)
+        now = time.time() - t0
+        w, h = win.size()
+        ui.begin_frame(float(w), float(h), time_seconds=now)
+        for ev in events:
+            ui.push_event(ev)
+        draw_board(ui, st, now, current)
+        ui.end_frame()
+        buf = ui.render(w, h)
+        win.present(bytes(buf), w, h)
+        time.sleep(0.01)
+    print("closed")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--out", default=".")
+    ap.add_argument("--theme", default="dark")
+    ap.add_argument("--live", action="store_true")
+    args = ap.parse_args()
+    if args.live:
+        run_live(args.theme)
+    else:
+        for theme in ["dark", "light", "void", "dracula", "nord"]:
+            render_theme(theme, args.out)
+
+
+if __name__ == "__main__":
+    main()

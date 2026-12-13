@@ -16,9 +16,10 @@
 namespace prism::gpu {
 
 enum class Api : int {
-    Auto = 0,   // prefer Vulkan, fall back to OpenGL
+    Auto = 0,   // platform-preferred chain (Windows: DX11 -> Vulkan -> OpenGL)
     OpenGL = 1,
     Vulkan = 2,
+    DirectX11 = 3, // Windows-only
 };
 
 struct AtlasTexture {

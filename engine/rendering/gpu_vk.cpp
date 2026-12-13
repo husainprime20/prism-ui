@@ -25,6 +25,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -662,9 +663,21 @@ bool VkDeviceImpl::render(const r::DrawList& list, const AtlasTexture& atlas, fl
     vp.maxDepth = 1.0f;
     vkCmdSetViewport_(f.cmd, 0, 1, &vp);
 
-    const float push[4] = {2.0f * scale / float(width_), 2.0f * scale / float(height_),
-                           -1.0f, -1.0f};
-    vkCmdPushConstants_(f.cmd, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0,
+    // Vertex transform (0..16) + post effect (16..32) + resolution (32..48).
+    const float push[12] = {2.0f * scale / float(width_),
+                            2.0f * scale / float(height_),
+                            -1.0f,
+                            -1.0f,
+                            float(list.post_effect_id),
+                            list.post_effect_strength,
+                            list.post_effect_time,
+                            0.0f,
+                            float(width_),
+                            float(height_),
+                            0.0f,
+                            0.0f};
+    vkCmdPushConstants_(f.cmd, pipeline_layout,
+                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                         sizeof(push), push);
 
     VkDeviceSize offset = 0;    vkCmdBindVertexBuffers_(f.cmd, 0, 1, &f.vbo, &offset);
@@ -672,15 +685,42 @@ bool VkDeviceImpl::render(const r::DrawList& list, const AtlasTexture& atlas, fl
     vkCmdBindDescriptorSets_(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1,
                              &dset, 0, nullptr);
 
+    // Scissor state cache: adjacent batches often share the clip rect.
+    bool has_scissor = false;
+    VkRect2D last_scissor{};
     for (const r::DrawCmd& cmd : list.commands) {
         if (cmd.index_count == 0) {
             continue;
         }
+        // Clamp to the framebuffer extent (validation + robustness).
+        const int32_t sx = int32_t(cmd.clip_rect.x * scale);
+        const int32_t sy = int32_t(cmd.clip_rect.y * scale);
+        const int32_t sw = int32_t(cmd.clip_rect.width * scale);
+        const int32_t sh = int32_t(cmd.clip_rect.height * scale);
         VkRect2D scissor{};
-        scissor.offset = {int32_t(cmd.clip_rect.x * scale), int32_t(cmd.clip_rect.y * scale)};
-        scissor.extent = {uint32_t(cmd.clip_rect.width * scale),
-                          uint32_t(cmd.clip_rect.height * scale)};
-        vkCmdSetScissor_(f.cmd, 0, 1, &scissor);
+        scissor.offset = {std::max(0, sx), std::max(0, sy)};
+        scissor.extent = {uint32_t(std::max(0, sw)), uint32_t(std::max(0, sh))};
+        if (scissor.offset.x + scissor.extent.width > extent.width) {
+            scissor.extent.width =
+                scissor.offset.x < int32_t(extent.width)
+                    ? extent.width - uint32_t(scissor.offset.x)
+                    : 0;
+        }
+        if (scissor.offset.y + scissor.extent.height > extent.height) {
+            scissor.extent.height =
+                scissor.offset.y < int32_t(extent.height)
+                    ? extent.height - uint32_t(scissor.offset.y)
+                    : 0;
+        }
+        if (!has_scissor ||
+            scissor.offset.x != last_scissor.offset.x ||
+            scissor.offset.y != last_scissor.offset.y ||
+            scissor.extent.width != last_scissor.extent.width ||
+            scissor.extent.height != last_scissor.extent.height) {
+            vkCmdSetScissor_(f.cmd, 0, 1, &scissor);
+            last_scissor = scissor;
+            has_scissor = true;
+        }
         vkCmdDrawIndexed_(f.cmd, cmd.index_count, 1, cmd.index_offset, 0, 0);
     }
 
@@ -1067,7 +1107,9 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
     dyns.dynamicStateCount = 2;
     dyns.pDynamicStates = dyn;
 
-    VkPushConstantRange push_range{VK_SHADER_STAGE_VERTEX_BIT, 0, 16};
+    // 0..16: vertex scale/translate; 16..32: effect; 32..48: resolution.
+    VkPushConstantRange push_range{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                                   0, 48};
     VkPipelineLayoutCreateInfo plci{};
     plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     plci.pushConstantRangeCount = 1;

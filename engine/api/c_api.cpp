@@ -567,6 +567,106 @@ void prism_text_scaled(prism_context* ctx, const char* text, float scale) {
     }
 }
 
+int32_t prism_toggle(prism_context* ctx, const char* label, int32_t* value) {
+    if (!ctx || !value) return 0;
+    bool v = *value != 0;
+    const bool clicked = ctx->impl->toggle(label, &v);
+    *value = v ? 1 : 0;
+    return clicked ? 1 : 0;
+}
+
+int32_t prism_segmented(prism_context* ctx, const char* str_id, const char* const* items,
+                        int32_t count, int32_t* current) {
+    return ctx && items && current &&
+                   ctx->impl->segmented(str_id, items, int(count), current)
+               ? 1
+               : 0;
+}
+
+int32_t prism_drag_float(prism_context* ctx, const char* label, float* value, float speed,
+                         float v_min, float v_max, const char* fmt) {
+    return ctx && value &&
+                   ctx->impl->drag_float(label, value, speed, v_min, v_max, fmt)
+               ? 1
+               : 0;
+}
+
+int32_t prism_slider_int(prism_context* ctx, const char* label, int32_t* value,
+                         int32_t v_min, int32_t v_max) {
+    return ctx && value && ctx->impl->slider_int(label, value, int(v_min), int(v_max))
+               ? 1
+               : 0;
+}
+
+int32_t prism_slider_vertical(prism_context* ctx, const char* str_id, float* value,
+                              float v_min, float v_max, float width, float height,
+                              const char* fmt) {
+    return ctx && value && ctx->impl->slider_vertical(str_id, value, v_min, v_max, width,
+                                                      height, fmt)
+               ? 1
+               : 0;
+}
+
+int32_t prism_slider_range(prism_context* ctx, const char* label, float* v_lo,
+                           float* v_hi, float v_min, float v_max, const char* fmt) {
+    return ctx && v_lo && v_hi &&
+                   ctx->impl->slider_range(label, v_lo, v_hi, v_min, v_max, fmt)
+               ? 1
+               : 0;
+}
+
+void prism_spinner(prism_context* ctx, const char* str_id, float radius, float thickness) {
+    if (ctx) ctx->impl->spinner(str_id, radius, thickness);
+}
+
+void prism_label_separator(prism_context* ctx, const char* text) {
+    if (ctx) ctx->impl->label_separator(text);
+}
+
+int32_t prism_button_variant(prism_context* ctx, const char* label, int32_t variant,
+                             float width, float height) {
+    return ctx && ctx->impl->button_variant(label, int(variant), {width, height}) ? 1 : 0;
+}
+
+int32_t prism_card_begin(prism_context* ctx, const char* title, float width,
+                         float height) {
+    return ctx && ctx->impl->begin_card(title, {width, height}) ? 1 : 0;
+}
+
+void prism_card_end(prism_context* ctx) {
+    if (ctx) ctx->impl->end_card();
+}
+
+void prism_theme_set_color(prism_context* ctx, const char* name, prism_color color) {
+    if (ctx) {
+        ctx->impl->theme_set_color(name,
+                                   prism::Color{color.r, color.g, color.b, color.a});
+    }
+}
+
+void prism_theme_set_float(prism_context* ctx, const char* name, float value) {
+    if (ctx) ctx->impl->theme_set_float(name, value);
+}
+
+void prism_set_post_effect(prism_context* ctx, const char* name, float strength) {
+    if (ctx) ctx->impl->set_post_effect(name, strength);
+}
+
+void prism_set_custom_effect_glsl(prism_context* ctx, const char* source) {
+    if (ctx) ctx->impl->set_custom_effect_glsl(source);
+}
+
+void prism_set_custom_effect_hlsl(prism_context* ctx, const char* source) {
+    // Same slot: the string is the effect source in the active backend's
+    // shading language (GLSL for OpenGL, HLSL for Direct3D 11).
+    if (ctx) ctx->impl->set_custom_effect_glsl(source);
+}
+
+void prism_set_custom_effect_spirv(prism_context* ctx, const void* words,
+                                   size_t word_bytes) {
+    if (ctx) ctx->impl->set_custom_effect_spirv(words, word_bytes);
+}
+
 prism_rect prism_get_item_rect(const prism_context* ctx) {
     if (!ctx) {
         return prism_rect{0, 0, 0, 0};

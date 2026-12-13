@@ -150,6 +150,13 @@ void Context::end_frame() {
     draw_tooltip();
     draw_toasts();
     draw_.append(overlay_); // overlays always draw on top
+    // Flush post-effect state for the renderers.
+    draw_.post_effect_id = post_effect_id_;
+    draw_.post_effect_strength = post_effect_strength_;
+    draw_.post_effect_time = float(ui_time_);
+    draw_.custom_shader = custom_shader_.empty() ? nullptr : custom_shader_.c_str();
+    draw_.custom_spirv = custom_spirv_;
+    draw_.custom_spirv_size = custom_spirv_size_;
     in_frame_ = false;
 }
 
@@ -1183,6 +1190,531 @@ void Context::dummy(Vec2 size) {
     advance_after_item(rect);
 }
 
+// ── v4: modern controls ─────────────────────────────────────────────────────
+
+bool Context::toggle(const char* label, bool* value) {
+    if (!value) {
+        return false;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    const float h = theme_.item_height;
+    const Rect rect = row_rect(h);
+    const Interaction ix = interact(item_id(label), rect);
+
+    const float tw = theme_.toggle_width;
+    const float th = theme_.toggle_height;
+    const Rect pill{rect.x + rect.width - tw, rect.y + (h - th) * 0.5f, tw, th};
+    const float t = anim_toward(item_id(label), *value);
+    const Color track = mix(theme_.toggle_track, theme_.toggle_track_on, t);
+    draw_.add_rect_filled(pill, track, th * 0.5f);
+    if (t > 0.02f) {
+        draw_.add_rect_filled(Rect{pill.x, pill.y + th * 0.5f - th * 0.35f * t,
+                                   pill.width * t, th * 0.7f * t},
+                              theme_.glow, th * 0.5f);
+    }
+    const float kr = th * 0.5f - 2.5f;
+    const float kx = pill.x + th * 0.5f + (tw - th) * t;
+    draw_.add_circle_filled({kx, pill.y + th * 0.5f}, kr, theme_.toggle_knob);
+
+    if (label && *label) {
+        const char *b, *e;
+        std::string storage;
+        split_id(label, &b, &e, storage);
+        if (e > b) {
+            draw_.add_text(*font_, {rect.x, rect.y + (h - font_->line_height()) * 0.5f},
+                           theme_.text, b, e);
+        }
+    }
+    if (ix.clicked) {
+        *value = !*value;
+    }
+    advance_after_item(rect);
+    return ix.clicked;
+}
+
+bool Context::segmented(const char* str_id, const char* const* items, int count,
+                        int* current) {
+    if (!items || count <= 0 || !current) {
+        return false;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    const float h = theme_.item_height;
+    // Width: natural text widths + padding.
+    float total = 0.0f;
+    std::vector<float> widths(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        const Vec2 s = text_size(items[i]);
+        widths[static_cast<size_t>(i)] = s.x + 22.0f;
+        total += widths[static_cast<size_t>(i)];
+    }
+    const Rect rect{panel.cursor.x, panel.cursor.y, total, h};
+    draw_.add_rect_filled(rect, theme_.frame_bg, theme_.frame_rounding);
+    draw_.add_rect(rect, theme_.input_border, theme_.frame_rounding);
+
+    bool changed = false;
+    float x = rect.x;
+    for (int i = 0; i < count; ++i) {
+        const Rect seg{x, rect.y, widths[static_cast<size_t>(i)], h};
+        const bool sel = *current == i;
+        const Interaction ix = interact(item_id(str_id) + uint32_t(i) * 7919u, seg);
+        if (sel) {
+            const Rect inner{seg.x + 2.5f, seg.y + 2.5f, seg.width - 5.0f,
+                             seg.height - 5.0f};
+            draw_.add_rect_filled_gradient(inner, theme_.accent_top, theme_.accent,
+                                           theme_.frame_rounding - 1.0f);
+        }
+        const Vec2 s = text_size(items[i]);
+        draw_.add_text(*font_, {seg.x + (seg.width - s.x) * 0.5f,
+                                seg.y + (h - s.y) * 0.5f},
+                       sel ? theme_.check_mark : theme_.text_dim, items[i]);
+        if (ix.clicked && !sel) {
+            *current = i;
+            changed = true;
+        }
+        x += seg.width;
+    }
+    advance_after_item(rect);
+    return changed;
+}
+
+bool Context::drag_float(const char* label, float* value, float speed, float v_min,
+                         float v_max, const char* fmt) {
+    if (!value) {
+        return false;
+    }
+    const char *b, *e;
+    std::string storage;
+    split_id(label, &b, &e, storage);
+    const float h = theme_.item_height;
+    const Rect rect = row_rect(h);
+    const uint32_t id = item_id(label);
+    const Interaction ix = interact(id, rect);
+    const bool held = ix.held;
+
+    float last = widget_aux_.count(id) ? widget_aux_[id] : input_.mouse_pos().x;
+    float v = *value;
+    if (held) {
+        v += (input_.mouse_pos().x - last) * speed;
+    }
+    widget_aux_[id] = input_.mouse_pos().x;
+    if (v_max > v_min) {
+        v = std::min(v_max, std::max(v_min, v));
+    }
+    const bool changed = v != *value;
+    *value = v;
+
+    const Color bg = held ? theme_.frame_bg_active
+                          : (ix.hovered ? theme_.frame_bg_hovered : theme_.frame_bg);
+    draw_.add_rect_filled(rect, bg, theme_.frame_rounding);
+    draw_.add_rect(rect, theme_.input_border, theme_.frame_rounding);
+    if (e > b) {
+        draw_.add_text(*font_, {rect.x + theme_.window_padding_x * 0.6f,
+                                rect.y + (h - font_->line_height()) * 0.5f},
+                       theme_.text, b, e);
+    }
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), fmt ? fmt : "%.3f", double(*value));
+    const Vec2 vs = text_size(buf);
+    draw_.add_text(*font_, {rect.x + rect.width - vs.x - theme_.window_padding_x * 0.6f,
+                            rect.y + (h - vs.y) * 0.5f},
+                   held ? theme_.accent : theme_.text_dim, buf);
+    advance_after_item(rect);
+    return changed;
+}
+
+bool Context::slider_int(const char* label, int* value, int v_min, int v_max) {
+    if (!value || v_max <= v_min) {
+        return false;
+    }
+    float f = float(*value);
+    char fmt[16];
+    std::snprintf(fmt, sizeof(fmt), "%%.0f");
+    const bool changed = slider_float(label, &f, float(v_min), float(v_max), fmt);
+    const int nv = int(std::lround(f));
+    if (nv != *value) {
+        *value = nv;
+        return true;
+    }
+    return changed;
+}
+
+bool Context::slider_vertical(const char* str_id, float* value, float v_min, float v_max,
+                              float width, float height, const char* fmt) {
+    if (!value || v_max <= v_min) {
+        return false;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    const float w = width > 0.0f ? width : 22.0f;
+    const float h = height > 0.0f ? height : theme_.item_height * 4.0f;
+    const Rect rect{panel.cursor.x, panel.cursor.y, w, h};
+    const uint32_t id = item_id(str_id);
+    const Interaction ix = interact(id, rect);
+
+    float t = (*value - v_min) / (v_max - v_min);
+    if (ix.held) {
+        t = 1.0f - (input_.mouse_pos().y - rect.y) / h;
+        t = std::min(1.0f, std::max(0.0f, t));
+        *value = v_min + t * (v_max - v_min);
+    }
+    draw_.add_rect_filled(rect, theme_.slider_track, theme_.frame_rounding);
+    const float fill_h = (rect.height - 6.0f) * t;
+    if (fill_h > 0.5f) {
+        draw_.add_rect_filled_gradient(
+            Rect{rect.x + 3.0f, rect.y + rect.height - 3.0f - fill_h, rect.width - 6.0f,
+                 fill_h},
+            theme_.accent_top, theme_.accent, theme_.grab_rounding);
+    }
+    const float gy = rect.y + 3.0f + (rect.height - 6.0f) * (1.0f - t);
+    const Rect grab{rect.x - 2.0f, gy - 4.0f, rect.width + 4.0f, 8.0f};
+    if (ix.hovered || ix.held) {
+        draw_.add_rect_filled(Rect{grab.x - 3.0f, grab.y - 3.0f, grab.width + 6.0f,
+                                   grab.height + 6.0f},
+                              theme_.glow, 8.0f);
+    }
+    draw_.add_rect_filled_gradient(grab, theme_.button_top, theme_.button,
+                                   theme_.grab_rounding);
+    draw_.add_rect(grab, theme_.slider_grab_border, theme_.grab_rounding);
+    (void)fmt;
+    advance_after_item(rect);
+    return ix.held;
+}
+
+bool Context::slider_range(const char* label, float* v_lo, float* v_hi, float v_min,
+                           float v_max, const char* fmt) {
+    if (!v_lo || !v_hi || v_max <= v_min) {
+        return false;
+    }
+    const char *b, *e;
+    std::string storage;
+    split_id(label, &b, &e, storage);
+    const float h = theme_.item_height;
+    const Rect rect = row_rect(h);
+    const uint32_t id = item_id(label);
+    const Interaction ix = interact(id, rect);
+
+    auto norm = [&](float v) {
+        return std::min(1.0f, std::max(0.0f, (v - v_min) / (v_max - v_min)));
+    };
+    float lo = norm(*v_lo);
+    float hi = norm(*v_hi);
+
+    const float track_y = rect.y + h * 0.5f - 2.5f;
+    const Rect track{rect.x + 4.0f, track_y, rect.width - 8.0f, 5.0f};
+    draw_.add_rect_filled(track, theme_.slider_track, 2.5f);
+    draw_.add_rect_filled_gradient(
+        Rect{track.x + track.width * lo, track.y, track.width * (hi - lo), track.height},
+        theme_.accent_top, theme_.accent, 2.5f);
+
+    const float grab_w = theme_.grab_min_size * 0.65f;
+    auto draw_grab = [&](float t, bool hot) {
+        const float gx = track.x + track.width * t;
+        const Rect g{gx - grab_w * 0.5f, rect.y + h * 0.5f - 8.0f, grab_w, 16.0f};
+        if (hot) {
+            draw_.add_rect_filled(
+                Rect{g.x - 3.0f, g.y - 3.0f, g.width + 6.0f, g.height + 6.0f},
+                theme_.glow, 8.0f);
+        }
+        draw_.add_rect_filled_gradient(g, theme_.button_top, theme_.button,
+                                       theme_.grab_rounding);
+        draw_.add_rect(g, theme_.slider_grab_border, theme_.grab_rounding);
+    };
+
+    // Grab selection: nearest grab on press (held starts on press), sticky.
+    const uint32_t aux_id = id ^ 0x9e3779b9u;
+    int pick = -1;
+    if (ix.held) {
+        if (widget_aux_.count(aux_id)) {
+            pick = int(widget_aux_[aux_id]);
+        } else {
+            const float mx = (input_.mouse_pos().x - track.x) /
+                             std::max(1.0f, track.width);
+            pick = std::fabs(mx - lo) <= std::fabs(mx - hi) ? 0 : 1;
+            widget_aux_[aux_id] = float(pick);
+        }
+    } else {
+        widget_aux_.erase(aux_id);
+    }
+    bool changed = false;
+    if (ix.held && pick >= 0) {
+        const float t = std::min(1.0f, std::max(0.0f,
+                    (input_.mouse_pos().x - track.x) / std::max(1.0f, track.width)));
+        if (pick == 0) {
+            lo = std::min(t, hi);
+        } else {
+            hi = std::max(t, lo);
+        }
+        const float nlo = v_min + lo * (v_max - v_min);
+        const float nhi = v_min + hi * (v_max - v_min);
+        changed = nlo != *v_lo || nhi != *v_hi;
+        *v_lo = nlo;
+        *v_hi = nhi;
+    }
+    draw_grab(lo, pick == 0 && ix.held);
+    draw_grab(hi, pick == 1 && ix.held);
+
+    if (e > b) {
+        draw_.add_text(*font_, {rect.x, rect.y + (h - font_->line_height()) * 0.5f},
+                       theme_.text, b, e);
+    }
+    char buf[80];
+    char f2[32];
+    std::snprintf(f2, sizeof(f2), "%%s - %%s");
+    char slo[24], shi[24];
+    std::snprintf(slo, sizeof(slo), fmt ? fmt : "%.1f", double(*v_lo));
+    std::snprintf(shi, sizeof(shi), fmt ? fmt : "%.1f", double(*v_hi));
+    std::snprintf(buf, sizeof(buf), "%s - %s", slo, shi);
+    (void)f2;
+    const Vec2 vs = text_size(buf);
+    draw_.add_text(*font_, {rect.x + rect.width - vs.x, rect.y + (h - vs.y) * 0.5f},
+                   theme_.text_dim, buf);
+    advance_after_item(rect);
+    return changed;
+}
+
+void Context::spinner(const char* str_id, float radius, float thickness) {
+    const float r = radius > 0.0f ? radius : 10.0f;
+    const float d = r * 2.0f + thickness * 2.0f;
+    const Rect rect = row_rect(d);
+    const Vec2 center{rect.x + r + thickness, rect.y + d * 0.5f};
+    const float a0 = float(ui_time_) * 5.0f;
+    draw_.add_arc(center, r, a0, a0 + 4.71f, theme_.accent, 24, thickness);
+    draw_.add_arc(center, r, a0 + 3.14f, a0 + 6.8f,
+                  Color{theme_.accent.r, theme_.accent.g, theme_.accent.b, 0.35f}, 24,
+                  thickness);
+    (void)str_id;
+    advance_after_item(rect);
+}
+
+void Context::label_separator(const char* text) {
+    PanelFrame& panel = panel_stack_.back();
+    const float h = std::max(theme_.item_height, font_->line_height() + 8.0f);
+    const Rect rect = row_rect(h);
+    const float mid = rect.y + h * 0.5f;
+    if (text && *text) {
+        const Vec2 s = text_size(text);
+        draw_.add_text(*font_, {rect.x, mid - s.y * 0.5f}, theme_.text_dim, text,
+                       nullptr, 1.2f);
+        const float line_x = rect.x + s.x + 14.0f;
+        if (line_x < rect.x + rect.width) {
+            draw_.add_line({line_x, mid}, {rect.x + rect.width, mid}, theme_.separator);
+        }
+    } else {
+        draw_.add_line({rect.x, mid}, {rect.x + rect.width, mid}, theme_.separator);
+    }
+    advance_after_item(rect);
+}
+
+bool Context::button_variant(const char* label, int variant, Vec2 size) {
+    const char *b, *e;
+    std::string storage;
+    split_id(label, &b, &e, storage);
+    const Vec2 ts = text_size(b, e);
+    const float pad = theme_.window_padding_x * 0.9f;
+    const float w = size.x > 0.0f ? size.x : ts.x + pad * 2.0f;
+    const float h = size.y > 0.0f ? size.y : theme_.item_height;
+    PanelFrame& panel = panel_stack_.back();
+    const Rect rect{panel.cursor.x, panel.cursor.y, w, h};
+    const Interaction ix = interact(item_id(label), rect);
+    const bool pressed = ix.held || ix.clicked;
+
+    Color top, bottom, border, txt;
+    switch (variant) {
+        case 1: // primary
+            top = mix(theme_.accent_top, theme_.accent_active, pressed ? 1.0f : 0.0f);
+            bottom = mix(theme_.accent, theme_.accent_active, pressed ? 1.0f : 0.0f);
+            if (ix.hovered && !pressed) {
+                top = mix(top, theme_.accent_hover, 0.5f);
+                bottom = mix(bottom, theme_.accent_hover, 0.5f);
+            }
+            border = theme_.border_highlight;
+            txt = theme_.check_mark;
+            break;
+        case 2: // danger
+            top = theme_.danger_top;
+            bottom = theme_.danger;
+            if (ix.hovered) top = theme_.danger_hover;
+            if (pressed) top = bottom = theme_.danger;
+            border = theme_.border_highlight;
+            txt = theme_.check_mark;
+            break;
+        case 3: // success
+            top = mix(theme_.success, Color{1, 1, 1, 1}, 0.18f);
+            bottom = theme_.success;
+            if (pressed) top = bottom = theme_.success;
+            border = theme_.border_highlight;
+            txt = Color{0.05f, 0.1f, 0.06f, 1.0f};
+            break;
+        case 4: // outline
+            top = bottom = ix.hovered ? theme_.frame_bg_hovered : Color{0, 0, 0, 0};
+            border = theme_.accent;
+            txt = theme_.accent;
+            break;
+        default:
+            top = mix(theme_.button_top, theme_.button_active, pressed ? 1.0f : 0.0f);
+            bottom = mix(theme_.button, theme_.button_active, pressed ? 1.0f : 0.0f);
+            if (ix.hovered && !pressed) {
+                top = mix(top, theme_.button_hovered, 0.6f);
+                bottom = mix(bottom, theme_.button_hovered, 0.6f);
+            }
+            border = theme_.border_highlight;
+            txt = theme_.button_text;
+            break;
+    }
+    draw_.add_rect_filled_gradient(rect, top, bottom, theme_.frame_rounding);
+    draw_.add_rect(rect, border, theme_.frame_rounding);
+    draw_.add_text(*font_, {rect.x + (w - ts.x) * 0.5f, rect.y + (h - ts.y) * 0.5f}, txt,
+                   b, e);
+    advance_after_item(rect);
+    return ix.clicked;
+}
+
+bool Context::begin_card(const char* title, Vec2 size) {
+    PanelFrame& parent = panel_stack_.back();
+    const float w = size.x > 0.0f ? size.x : content_width();
+    const float h = size.y > 0.0f ? size.y : theme_.item_height * 4.0f;
+    const Rect rect{parent.cursor.x, parent.cursor.y, w, h};
+    const float r = theme_.card_rounding;
+
+    // Layered shadow + gradient body + hairline (the card look).
+    draw_.add_rect_filled(Rect{rect.x + 2.0f, rect.y + 4.0f, rect.width, rect.height},
+                          theme_.shadow_color, r);
+    draw_.add_rect_filled_gradient(rect, theme_.card_bg_top, theme_.card_bg, r);
+    draw_.add_rect(rect, theme_.card_border, r);
+    draw_.add_rect(Rect{rect.x + 1.0f, rect.y + 1.0f, rect.width - 2.0f,
+                        rect.height - 2.0f},
+                   Color{theme_.border_highlight.r, theme_.border_highlight.g,
+                         theme_.border_highlight.b,
+                         theme_.border_highlight.a * 0.6f},
+                   r - 1.0f);
+
+    float top = rect.y + theme_.window_padding_y;
+    if (title && *title) {
+        draw_.add_text(*font_, {rect.x + theme_.window_padding_x, top}, theme_.text_dim,
+                       title, nullptr, 1.3f);
+        top += font_->line_height() + 8.0f;
+        draw_.add_line({rect.x + theme_.window_padding_x, top - 4.0f},
+                       {rect.x + rect.width - theme_.window_padding_x, top - 4.0f},
+                       theme_.separator);
+    }
+
+    PanelFrame pf{};
+    pf.id = item_id(title && *title ? title : "#card");
+    pf.rect = rect;
+    pf.body = Rect{rect.x, top, rect.width, rect.y + rect.height - top};
+    pf.cursor = {rect.x + theme_.window_padding_x, top + 2.0f};
+    pf.content_min = pf.cursor;
+    pf.content_max = pf.cursor;
+    pf.line_x = pf.cursor.x;
+    panel_stack_.push_back(pf);
+    last_item_rect_ = rect;
+    return true;
+}
+
+void Context::end_card() {
+    if (panel_stack_.size() <= 1) {
+        return;
+    }
+    const PanelFrame pf = panel_stack_.back();
+    panel_stack_.pop_back();
+    advance_after_item(pf.rect);
+}
+
+void Context::theme_set_color(const char* name, Color color) {
+    if (!name) return;
+    struct Entry { const char* n; Color Theme::* m; };
+    static const Entry kEntries[] = {
+        {"window_bg", &Theme::window_bg}, {"panel_bg", &Theme::panel_bg},
+        {"title_bg", &Theme::title_bg}, {"title_bg_active", &Theme::title_bg_active},
+        {"border", &Theme::border}, {"shadow", &Theme::shadow},
+        {"text", &Theme::text}, {"text_dim", &Theme::text_dim},
+        {"text_disabled", &Theme::text_disabled}, {"accent", &Theme::accent},
+        {"accent_hover", &Theme::accent_hover}, {"accent_active", &Theme::accent_active},
+        {"button", &Theme::button}, {"button_hovered", &Theme::button_hovered},
+        {"button_active", &Theme::button_active}, {"button_text", &Theme::button_text},
+        {"frame_bg", &Theme::frame_bg}, {"frame_bg_hovered", &Theme::frame_bg_hovered},
+        {"frame_bg_active", &Theme::frame_bg_active}, {"check_mark", &Theme::check_mark},
+        {"slider_track", &Theme::slider_track}, {"slider_fill", &Theme::slider_fill},
+        {"slider_grab", &Theme::slider_grab},
+        {"slider_grab_border", &Theme::slider_grab_border},
+        {"input_bg", &Theme::input_bg}, {"input_border", &Theme::input_border},
+        {"input_text", &Theme::input_text}, {"caret", &Theme::caret},
+        {"separator", &Theme::separator}, {"progress_fill", &Theme::progress_fill},
+        {"panel_bg_top", &Theme::panel_bg_top}, {"button_top", &Theme::button_top},
+        {"accent_top", &Theme::accent_top}, {"title_accent", &Theme::title_accent},
+        {"border_highlight", &Theme::border_highlight},
+        {"card_bg", &Theme::card_bg}, {"card_bg_top", &Theme::card_bg_top},
+        {"card_border", &Theme::card_border},
+        {"toggle_track", &Theme::toggle_track},
+        {"toggle_track_on", &Theme::toggle_track_on},
+        {"toggle_knob", &Theme::toggle_knob},
+        {"danger", &Theme::danger}, {"danger_top", &Theme::danger_top},
+        {"danger_hover", &Theme::danger_hover}, {"success", &Theme::success},
+        {"warning", &Theme::warning}, {"shadow_color", &Theme::shadow_color},
+        {"glow", &Theme::glow},
+    };
+    for (const Entry& e : kEntries) {
+        if (std::strcmp(name, e.n) == 0) {
+            theme_.*(e.m) = color;
+            return;
+        }
+    }
+}
+
+void Context::theme_set_float(const char* name, float value) {
+    if (!name) return;
+    struct Entry { const char* n; float Theme::* m; };
+    static const Entry kEntries[] = {
+        {"window_rounding", &Theme::window_rounding},
+        {"window_padding_x", &Theme::window_padding_x},
+        {"window_padding_y", &Theme::window_padding_y},
+        {"title_bar_height", &Theme::title_bar_height},
+        {"item_spacing_x", &Theme::item_spacing_x},
+        {"item_spacing_y", &Theme::item_spacing_y},
+        {"item_height", &Theme::item_height},
+        {"frame_rounding", &Theme::frame_rounding},
+        {"frame_border_size", &Theme::frame_border_size},
+        {"separator_thickness", &Theme::separator_thickness},
+        {"indent_spacing", &Theme::indent_spacing},
+        {"grab_min_size", &Theme::grab_min_size},
+        {"shadow_size", &Theme::shadow_size},
+        {"card_rounding", &Theme::card_rounding},
+        {"grab_rounding", &Theme::grab_rounding},
+        {"toggle_width", &Theme::toggle_width},
+        {"toggle_height", &Theme::toggle_height},
+        {"glow_size", &Theme::glow_size},
+        {"frame_gradient", &Theme::frame_gradient},
+        {"animation_speed", &Theme::animation_speed},
+        {"font_size", &Theme::font_size},
+    };
+    for (const Entry& e : kEntries) {
+        if (std::strcmp(name, e.n) == 0) {
+            theme_.*(e.m) = value;
+            return;
+        }
+    }
+}
+
+void Context::set_post_effect(const char* name, float strength) {
+    int id = 0;
+    if (name) {
+        if (std::strcmp(name, "scanlines") == 0) id = 1;
+        else if (std::strcmp(name, "vignette") == 0) id = 2;
+        else if (std::strcmp(name, "noise") == 0) id = 3;
+        else if (std::strcmp(name, "crt") == 0) id = 4;
+    }
+    post_effect_id_ = id;
+    post_effect_strength_ = std::min(1.0f, std::max(0.0f, strength));
+}
+
+void Context::set_custom_effect_glsl(const char* source) {
+    custom_shader_ = source ? source : "";
+}
+
+void Context::set_custom_effect_spirv(const void* words, size_t word_bytes) {
+    custom_spirv_ = words;
+    custom_spirv_size_ = word_bytes;
+}
+
 void Context::canvas_rect_filled(const Rect& rect, Color color, float rounding) {
     draw_.add_rect_filled(rect, color, rounding);
 }
@@ -1232,6 +1764,43 @@ void Context::text_scaled(const char* text, float scale) {
 
 // ------------------------------------------------------------- output ----
 
+namespace {
+// Screen-space post effect for the software backend — keep the math in
+// sync with prism_effect() in the GPU fragment shaders.
+inline float sw_smoothstep(float e0, float e1, float x) {
+    const float t = std::min(1.0f, std::max(0.0f, (x - e0) / (e1 - e0)));
+    return t * t * (3.0f - 2.0f * t);
+}
+void apply_post_effect_sw(uint8_t* px, float fx, float fy, float w, float h, int id,
+                          float strength, float time) {
+    float r = px[0] / 255.0f, g = px[1] / 255.0f, b = px[2] / 255.0f;
+    const float kPi = 3.14159265f;
+    if (id == 1 || id == 4) { // scanlines
+        const float s = 0.88f + 0.12f * std::sin(fy * kPi);
+        const float m = 1.0f + (s - 1.0f) * strength;
+        r *= m; g *= m; b *= m;
+    }
+    if (id == 2 || id == 4) { // vignette
+        const float dx = fx / w - 0.5f;
+        const float dy = fy / h - 0.5f;
+        const float d = std::sqrt(dx * dx + dy * dy);
+        const float f = sw_smoothstep(0.9f, 0.35f, d);
+        const float m = 1.0f + (f - 1.0f) * strength;
+        r *= m; g *= m; b *= m;
+    }
+    if (id == 3 || id == 4) { // noise
+        const float dotv = (fx + time * 61.0f) * 12.9898f + (fy + time * 61.0f) * 78.233f;
+        const float n = std::fmod(std::sin(dotv) * 43758.5453f, 1.0f);
+        const float nn = n < 0.0f ? n + 1.0f : n;
+        const float amt = (nn - 0.5f) * 0.22f * strength;
+        r += amt; g += amt; b += amt;
+    }
+    px[0] = uint8_t(std::min(255.0f, std::max(0.0f, r * 255.0f)));
+    px[1] = uint8_t(std::min(255.0f, std::max(0.0f, g * 255.0f)));
+    px[2] = uint8_t(std::min(255.0f, std::max(0.0f, b * 255.0f)));
+}
+} // namespace
+
 void Context::render_software(uint8_t* rgba, int width, int height, int stride) const {
     sw::RenderTarget target{rgba, width, height, stride};
     // Logical draw-list units -> device pixels of the target buffer.
@@ -1240,6 +1809,17 @@ void Context::render_software(uint8_t* rgba, int width, int height, int stride) 
                             : raster_scale_;
     sw::render(draw_, font_->atlas_pixels(), font_->atlas_width(), font_->atlas_height(),
                target, theme_.window_bg, scale);
+    if (draw_.post_effect_id > 0 && draw_.post_effect_strength > 0.0f) {
+        const float time = float(ui_time_);
+        for (int y = 0; y < height; ++y) {
+            uint8_t* row = rgba + size_t(y) * size_t(stride);
+            for (int x = 0; x < width; ++x) {
+                apply_post_effect_sw(row + size_t(x) * 4, float(x), float(y),
+                                     float(width), float(height), draw_.post_effect_id,
+                                     draw_.post_effect_strength, time);
+            }
+        }
+    }
 }
 
 } // namespace prism::im
