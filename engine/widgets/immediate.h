@@ -344,6 +344,18 @@ private:
     std::vector<TableFrame> table_stack_;
     uint32_t menu_open_id_ = 0; // open dropdown (persists across frames)
     Rect menu_popup_rect_{};    // bounds of the open dropdown
+    float menu_popup_h_ = 120.0f; // last dropdown height (background sizing)
+    // Dropdown drawing is deferred to end_frame so popups render above all
+    // application content (menus are topmost).
+    struct MenuItemDraw {
+        Rect rect{};
+        std::string label, shortcut;
+        bool hovered = false;
+        bool selected = false;
+    };
+    std::vector<MenuItemDraw> menu_draws_;
+    Rect menu_bg_draw_{};
+    bool menu_bg_valid_ = false;
     std::unordered_map<uint32_t, ComboState> combos_;
     std::unordered_map<uint32_t, float> modal_heights_;
     std::vector<ToastItem> toasts_;
@@ -356,6 +368,7 @@ private:
     // Overlay channel: toasts / tooltips / popups draw on top of everything.
     r::DrawList overlay_;
     void draw_toasts();
+    void draw_menu_popups();
     void draw_tooltip();
     uint32_t overlay_id_ = 1; // id space for overlay-only widgets
 };

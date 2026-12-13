@@ -137,6 +137,45 @@ void Context::begin_frame(const FrameParams& params) {
     has_next_size_ = false;
 }
 
+void Context::draw_menu_popups() {
+    if (!menu_bg_valid_) {
+        return;
+    }
+    const Rect& pr = menu_bg_draw_;
+    overlay_.add_rect_filled_gradient(pr, theme_.title_bg, theme_.panel_bg, 8.0f);
+    overlay_.add_rect_filled(
+        pr, Color{theme_.panel_bg.r, theme_.panel_bg.g, theme_.panel_bg.b, 235},
+        8.0f);
+    overlay_.add_rect(pr, theme_.card_border, 8.0f);
+    const float lh = font_ ? font_->line_height() : 14.0f;
+    for (const MenuItemDraw& item : menu_draws_) {
+        if (item.hovered) {
+            overlay_.add_rect_filled(item.rect, theme_.accent, 4.0f);
+        }
+        const Color tc = item.hovered ? theme_.check_mark : theme_.text;
+        overlay_.add_text(*font_,
+                          {item.rect.x + 12.0f,
+                           item.rect.y + (item.rect.height - lh) * 0.5f},
+                          tc, item.label.c_str());
+        if (!item.shortcut.empty()) {
+            const Vec2 ss = text_size(item.shortcut.c_str());
+            overlay_.add_text(
+                *font_,
+                {item.rect.x + item.rect.width - ss.x - 12.0f,
+                 item.rect.y + (item.rect.height - lh) * 0.5f},
+                item.hovered ? theme_.check_mark : theme_.text_disabled,
+                item.shortcut.c_str());
+        }
+        if (item.selected) {
+            overlay_.add_circle_filled(
+                {item.rect.x + 6.0f, item.rect.y + item.rect.height * 0.5f},
+                2.5f, tc);
+        }
+    }
+    menu_draws_.clear();
+    menu_bg_valid_ = false;
+}
+
 void Context::end_frame() {
     while (panel_stack_.size() > 1) {
         PRISM_LOG_WARN("end_frame: panel '%u' not ended; auto-ending", panel_stack_.back().id);
@@ -147,6 +186,7 @@ void Context::end_frame() {
         end_scroll();
     }
     panel_stack_.clear();
+    draw_menu_popups(); // dropdowns: topmost but below tooltips/toasts
     draw_tooltip();
     draw_toasts();
     draw_.append(overlay_); // overlays always draw on top
@@ -1840,8 +1880,11 @@ bool Context::begin_menu(const char* label) {
     popup.popup_pos = {rect.x, mb.bar_rect.y + mb.bar_rect.height};
     popup.popup_w = std::max(w, 180.0f);
     menu_stack_.push_back(popup);
-    // Popup background is drawn by the first item/end_menu via reserve; draw
-    // a placeholder now and let end_menu finish (height unknown until then).
+    // Surface + items are deferred to end_frame (popups draw topmost).
+    menu_bg_draw_ = Rect{popup.popup_pos.x, popup.popup_pos.y, popup.popup_w,
+                         menu_popup_h_};
+    menu_bg_valid_ = true;
+    menu_draws_.clear();
     return true;
 }
 
@@ -1861,26 +1904,13 @@ bool Context::menu_item(const char* label, const char* shortcut, bool selected) 
 
     const Interaction ix = interact(item_id(label), rect);
     last_item_rect_ = rect;
-    if (ix.hovered) {
-        draw_.add_rect_filled(rect, theme_.accent, 4.0f);
-    }
-    const char *b, *e;
-    std::string storage;
-    split_id(label, &b, &e, storage);
-    const Color tc = ix.hovered ? theme_.check_mark : theme_.text;
-    draw_.add_text(*font_, {rect.x + 12.0f, rect.y + (h - font_->line_height()) * 0.5f},
-                   tc, b, e);
-    if (shortcut && *shortcut) {
-        const Vec2 ss = text_size(shortcut);
-        draw_.add_text(*font_,
-                       {rect.x + rect.width - ss.x - 12.0f,
-                        rect.y + (h - font_->line_height()) * 0.5f},
-                       ix.hovered ? theme_.check_mark : theme_.text_disabled,
-                       shortcut);
-    }
-    if (selected) {
-        draw_.add_circle_filled({rect.x + 6.0f, rect.y + h * 0.5f}, 2.5f, tc);
-    }
+    MenuItemDraw item;
+    item.rect = rect;
+    item.label = label;
+    item.shortcut = shortcut ? shortcut : "";
+    item.hovered = ix.hovered;
+    item.selected = selected;
+    menu_draws_.push_back(std::move(item));
     if (ix.clicked) {
         menu_open_id_ = 0;           // menus close on activation
         menu_popup_rect_ = Rect{};
@@ -1904,9 +1934,9 @@ void Context::end_menu() {
         const Rect pr{popup.popup_pos.x, popup.popup_pos.y, popup.popup_w,
                       bottom - popup.popup_pos.y + 4.0f};
         menu_popup_rect_ = pr;
-        // Draw the surface UNDER the items already emitted: not possible in
-        // immediate mode, so draw a border on top only (clean look).
-        draw_.add_rect(pr, theme_.card_border, 6.0f);
+        menu_popup_h_ = pr.height;   // remembered for background sizing
+        menu_bg_draw_ = pr;          // exact bounds for the deferred pass
+        menu_bg_valid_ = true;
     }
 }
 
