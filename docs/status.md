@@ -1,106 +1,76 @@
 # PRISMGUI Status — what works and what remains
 
-Honest status as of Milestone 1 (2026-12-11), branch
-`arena/ef0ab732-prism-ui`. Everything listed under "What works" is
-implemented, tested where marked, and produces real output — there are no
-stub implementations in the shipped code paths.
+Honest status as of 2026-12-13, branch `arena/ef0ab732-prism-ui`.
+Everything listed under "What works" is implemented and tested where
+marked. Benchmark numbers are from the author's machine (CPU rasterizer,
+960x600 gallery workload).
 
 ## What works
 
 ### Engine core
-- **Rendering frontend:** painter (stateful clip/transform stack),
-  draw list with text runs, rounded rectangles, strokes, triangles,
-  16-bit-index vertex batching with per-command scissors.
-- **Font rendering:** stb_truetype atlas rasterizer (Public Sans +
-  JetBrains Mono bundled), glyph quads with sub-pixel positioning
-  concepts, kerning metrics; DPI-aware raster scale.
-- **Software rasterizer:** 4x rotated-grid supersampling with fixed-point
-  accumulation, last-writer-wins stamping, per-command clipping —
-  anti-aliased rounded corners and triangle seams are clean
-  (see `build/demo_out/`).
-- **Theming:** dark + light theme tables (VS Code/Blender-like dark),
-  all constants in one place.
-- **Input:** hover/press/capture/release state machine, keyboard focus
-  and basic tab traversal, text (char) event capture, slider drag
-  mechanics, button activation on release-while-captured.
-- **Layout:** vertical/horizontal box layouts with padding/spacing,
-  preferred-size measurement, logical-pixel coordinates.
-- **DPI:** logical layout + `dpi_scale` rasterization (crisp 2x output
-  verified; hit testing stays in logical pixels).
+- **Rendering frontend:** painter (stateful clip/transform stack), draw
+  list (text runs, rounded rects, gradients, strokes, triangles, arcs,
+  circles, scaled text), 16-bit-index vertex batching with per-command
+  scissors.
+- **Font rendering:** stb_truetype atlas (Public Sans + JetBrains Mono),
+  kerning, `scale`-based display-size text from one supersampled atlas.
+- **Software rasterizer:** 4x rotated-grid supersampling, per-command
+  accumulation with dirty-bounds tracking and per-row span culling
+  (3.3x at 960x600: 254 -> 77 ms/frame; output byte-identical).
+- **Theming:** five built-in themes (dark, light, void, dracula, nord)
+  + runtime theming by property name (`theme_set_color/float`).
+- **Input:** hover/press/capture/release state machine, keyboard focus,
+  text events, drag mechanics.
+- **DPI:** logical layout + supersampled raster scale.
 
-### Programming models
-- **Immediate mode** (`PRISM::Begin/Text/Button/End` etc.): panels,
-  text, buttons, checkboxes, sliders, input text, progress bars,
-  separators, same-line/spacing, next-window positioning — implemented
-  on the retained engine (one widget implementation).
-- **Retained mode** (`PRISM::Window/VerticalLayout/Label/Button` etc.):
-  widget tree, `SetLayout`, `Show()`, callbacks
-  (`OnClicked`/`OnChanged`), `rect()`-based hit testing — the master
-  specification's example program compiles and runs verbatim.
+### Widgets
+Immediate mode (68 behavior tests) + retained mode core.
+- **v1-v2:** buttons, checkbox, radio, slider, text input, progress bar,
+  separator, panel/window chrome, same-line flow, indents, tooltips
+  (0.45 s), toasts (4 kinds), modals, animations (easing suite +
+  `anim_toward` per-widget state).
+- **v3:** scroll regions, collapsing headers, tab bars, dropdowns
+  (`combo`), sparkline, ring gauge, metric cards, `heading/micro/
+  text_wrapped`.
+- **v4 modern controls:** animated pill `toggle`, `segmented`, `drag`
+  scalar, `slider_int`, `slider_vertical`, `slider_range` (double grab),
+  `spinner`, `label_separator`, `button_variant` (primary/danger/success/
+  outline gradient buttons), `begin_card/end_card` containers.
+- **Layout/canvas API:** `set_cursor/get_cursor/dummy`, canvas primitives
+  (rect filled/gradient/border, line, text (scaled), circle filled/
+  outline, arc), `metric(label, value, unit, width)`.
 
-### ABI & bindings
-- **Stable C ABI** (`prismgui.h`): versioned (`PRISMGUI_ABI_VERSION 1`),
-  `struct_size` negotiation on all config structs, `prism_status` error
-  model with stable messages, complete immediate + retained + rendering +
-  platform surface. Validated by a C-only consumer test.
-- **C++ header** (`prismgui.hpp`): RAII, exceptions, smart-pointer
-  ownership with documented handle-ownership rules, both spec examples
-  verbatim. Tested (6 tests).
-- **Python binding** (ctypes, zero dependencies): full ABI surface —
-  context, both widget models, events, rendering, PNG output, platform
-  window, `rect()`. Tested (4 tests).
+### GPU backends
+- **Direct3D 11** (Windows): swapchain + WARP fallback, dynamic
+  `Map(WRITE_DISCARD)` streaming, embedded HLSL pipeline, state caching.
+- **Vulkan:** swapchain, per-frame mapped ring buffers, per-batch texture
+  (white/atlas descriptor sets) + scissor caching, extent clamping.
+- **OpenGL 3.3:** context via WGL/GLX (window-matched FBConfig + X11
+  colormap fix), buffer orphaning, texture/scissor state caches.
+- **Vertex color discipline:** packed `0xRRGGBBAA`, swizzled `.wzyx` in
+  every backend's vertex shader.
+- Windows Auto chain: DX11 -> Vulkan -> OpenGL; elsewhere Vulkan -> GL.
+- Anti-aliasing on GPU paths is NOT yet at CPU quality (no MSAA).
 
-### Platform layer
-- **Headless window** (CI/default), **Win32** (compiled when `_WIN32`),
-  **X11** (dynamic `libX11.so.6` load; compiled on Linux). Window
-  creation, event translation to logical-pixel `prism_event`s, software
-  presentation (`StretchDIBits` / `XPutImage`).
-- Live windowed loop (`Window::Show()`) runs on displays; exits cleanly
-  headless.
+### Post effects + custom shaders
+- Screen-space effects (`scanlines`, `vignette`, `noise`, `crt`) with
+  matching software-rasterizer math.
+- Custom effect hook: GLSL (OpenGL, runtime compile + pipeline rebuild),
+  HLSL (DX11), SPIR-V slot (Vulkan).
 
-### Examples & quality
-- Four working examples (immediate, retained, C, Python) producing
-  rendered PNG frames (a 2x demo gallery is generated by
-  `tools/build_all.sh`).
-- **56 C++ tests** (unit + integration incl. pixel-accurate rasterizer
-  checks), **C ABI test suite**, **Python binding test suite** — all
-  green via `ctest`.
-- CMake build with options, symbol visibility control, warning-clean
-  under `-Wall -Wextra`, tests in Debug + CI-friendly sanitizer-ready
-  flags (`-fno-omit-frame-pointer`).
+### Bindings & packaging
+- **C ABI** (`prismgui.h`): full surface incl. widgets v3/v4, canvas,
+  themes, effects, GPU device control.  `struct_size` negotiation.
+- **C++20** RAII wrapper + **Python** ctypes binding (no dependencies).
+- Examples: VOID-OPTIMIZER port (9 views, `--live`, `--gpu dx11|vk|gl|
+  software`), widget gallery (5 themes), cheat panel, demos.
+- CI: Linux + Windows build/test matrix (`.github/workflows/ci.yml`).
+- MIT license.
 
-## What remains (planned, not started)
-
-Ordered by priority; see [roadmap.md](roadmap.md) for detail.
-
-1. **Text input & IME** — `prism_input_text` exists and buffers text,
-   but caret rendering, selection, clipboard and IME composition are not
-   implemented.
-2. **Complete keyboard model** — full tab order across nested layouts,
-   accelerator keys, focus ring visuals.
-3. **More layouts & scroll** — grid, split panes, scroll containers;
-   constraint-based sizing refinements.
-4. **GPU backends** — the draw-data contract is ready; no Vulkan/Metal/
-   D3D12/OpenGL backend is implemented yet (software rasterizer only).
-5. **More widgets** — combo box, list/tree view, tabs, menu bar, tooltip,
-   modal, drag-and-drop.
-6. **More bindings** — Rust, C#, Go, etc. (the recipe in
-   [bindings.md](bindings.md) is ready; only Python exists today).
-7. **Accessibility** — platform accessibility bridges (UIA/ATK) are
-   designed for but not started.
-8. **Animation framework** — transitions exist at theme level only.
-9. **Studio** (`studio/`) — visual editor: planned, not started.
-10. **Packaging** (`packaging/`) — wheels, deb/rpm, nuget, static+shared
-    installers: planned, not started.
-11. **Performance work** — profiling harness and atlas/draw-list
-    optimizations beyond the current baselines.
-
-## Known limitations / caveats
-
-- `Window::Show()` requires a real display; in headless environments it
-  returns immediately (by design, so CI and tests stay deterministic).
-- The X11 backend presents via `XPutImage` and does not yet use XRender/
-  shared memory (correct but not the fastest path).
-- The font engine has no emoji/color-glyph support.
-- 16-bit indices cap a single draw batch at 65535 vertices (commands
-  overflow into additional batches automatically).
+## Not done yet
+- GPU-path anti-aliasing (MSAA/analytic) to match the CPU rasterizer.
+- Text input: selection + clipboard.
+- Docking (splitter-attached windows).
+- `pip` installability (wheels with prebuilt libraries).
+- C ABI exception containment hardening is partial (create/init paths).
+- DX11 backend needs on-hardware validation on Windows.

@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build cmake g++ libx11-dev
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: |
+          cd build
+          ./bin/prism_tests
+          ctest --output-on-failure
+          python3 ../bindings/python/test_binding.py
+      - name: Headless demos
+        run: |
+          cd build
+          python3 ../examples/gallery.py --out demo_out
+          python3 ../examples/void_optimizer/void_optimizer.py --out demo_out
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Test
+        shell: pwsh
+        run: |
+          cd build
+          ./bin/Release/prism_tests.exe
+          ctest -C Release --output-on-failure
+          python ../bindings/python/test_binding.py

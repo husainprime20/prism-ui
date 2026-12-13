@@ -225,8 +225,10 @@ Context::Interaction Context::interact(uint32_t id, const Rect& rect) {
     Interaction ix;
     const PanelFrame& panel = panel_stack_.back();
     const Vec2 mouse = input_.mouse_pos();
-    const bool in_panel = panel.is_root || panel.body.contains(mouse);
-    ix.hovered = in_panel && rect.contains(mouse) && !panel_obscured(panel.id, mouse) &&
+    const bool in_popup = menu_popup_rect_.contains(mouse);
+    const bool in_panel = panel.is_root || panel.body.contains(mouse) || in_popup;
+    ix.hovered = in_panel && rect.contains(mouse) &&
+                 (in_popup || !panel_obscured(panel.id, mouse)) &&
                  dragging_panel_ == 0;
 
     if (ix.hovered && input_.mouse_clicked(PRISM_MOUSE_BUTTON_LEFT)) {
@@ -680,7 +682,6 @@ bool Context::collapsing(const char* label, bool* open) {
     if (!open) {
         return false;
     }
-    PanelFrame& panel = panel_stack_.back();
     const char *b, *e;
     std::string storage;
     split_id(label, &b, &e, storage);
@@ -802,7 +803,6 @@ bool Context::radio(const char* label, bool* active) {
     if (!active) {
         return false;
     }
-    PanelFrame& panel = panel_stack_.back();
     const char *b, *e;
     std::string storage;
     split_id(label, &b, &e, storage);
@@ -831,7 +831,6 @@ bool Context::combo(const char* label, const char* const* items, int count,
     if (!items || count <= 0 || !current) {
         return false;
     }
-    PanelFrame& panel = panel_stack_.back();
     const char *b, *e;
     std::string storage;
     split_id(label, &b, &e, storage);
@@ -1196,7 +1195,6 @@ bool Context::toggle(const char* label, bool* value) {
     if (!value) {
         return false;
     }
-    PanelFrame& panel = panel_stack_.back();
     const float h = theme_.item_height;
     const Rect rect = row_rect(h);
     const Interaction ix = interact(item_id(label), rect);
@@ -1486,7 +1484,6 @@ void Context::spinner(const char* str_id, float radius, float thickness) {
 }
 
 void Context::label_separator(const char* text) {
-    PanelFrame& panel = panel_stack_.back();
     const float h = std::max(theme_.item_height, font_->line_height() + 8.0f);
     const Rect rect = row_rect(h);
     const float mid = rect.y + h * 0.5f;
@@ -1692,6 +1689,321 @@ void Context::theme_set_float(const char* name, float value) {
             return;
         }
     }
+}
+
+// ── v5: menus, trees, tables ────────────────────────────────────────────────
+
+void Context::indent(float width) {
+    PanelFrame& panel = panel_stack_.back();
+    const float w = width > 0.0f ? width : theme_.indent_spacing;
+    panel.line_x += w;
+    panel.cursor.x = panel.line_x;
+}
+
+void Context::unindent(float width) {
+    PanelFrame& panel = panel_stack_.back();
+    const float w = width > 0.0f ? width : theme_.indent_spacing;
+    panel.line_x -= w;
+    if (panel.line_x < panel.body.x + theme_.window_padding_x) {
+        panel.line_x = panel.body.x + theme_.window_padding_x;
+    }
+    panel.cursor.x = panel.line_x;
+}
+
+bool Context::tree_node(const char* label, bool* open) {
+    if (!open) {
+        return false;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    const float h = theme_.item_height;
+    const Rect rect = row_rect(h);
+    const uint32_t id = item_id(label);
+    const Interaction ix = interact(id, rect);
+
+    if (ix.clicked) {
+        *open = !*open;
+    }
+    // Rotating arrow marker.
+    const float cx = rect.x + 8.0f;
+    const float cy = rect.y + h * 0.5f;
+    const float rot = *open ? 1.5708f : 0.0f; // 90 degrees when open
+    const float ax = std::cos(rot), ay = std::sin(rot);
+    auto rot_pt = [&](float px, float py) {
+        return Vec2{cx + px * ax - py * ay, cy + px * ay + py * ax};
+    };
+    const Vec2 p0 = rot_pt(-3.0f, -4.0f);
+    const Vec2 p1 = rot_pt(4.0f, 0.0f);
+    const Vec2 p2 = rot_pt(-3.0f, 4.0f);
+    draw_.add_line(p0, p1, ix.hovered ? theme_.text : theme_.text_dim, 1.6f);
+    draw_.add_line(p1, p2, ix.hovered ? theme_.text : theme_.text_dim, 1.6f);
+    draw_.add_line(p2, p0, ix.hovered ? theme_.text : theme_.text_dim, 1.6f);
+
+    const char *b, *e;
+    std::string storage;
+    split_id(label, &b, &e, storage);
+    draw_.add_text(*font_, {rect.x + 20.0f, rect.y + (h - font_->line_height()) * 0.5f},
+                   *open ? theme_.text : theme_.text_dim, b, e);
+    advance_after_item(rect);
+
+    if (*open) {
+        tree_stack_.push_back(panel.line_x);
+        indent(theme_.indent_spacing);
+    }
+    return *open;
+}
+
+void Context::tree_pop() {
+    if (tree_stack_.empty()) {
+        return;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    panel.line_x = tree_stack_.back();
+    tree_stack_.pop_back();
+    panel.cursor.x = panel.line_x;
+    panel.cursor.y += theme_.item_spacing_y * 0.5f;
+}
+
+bool Context::begin_menu_bar() {
+    PanelFrame& panel = panel_stack_.back();
+    const float h = theme_.item_height * 0.92f;
+    const Rect rect{panel.body.x, panel.cursor.y, panel.body.width, h};
+    draw_.add_rect_filled_gradient(rect, theme_.title_bg, theme_.panel_bg, 0.0f);
+    draw_.add_line({rect.x, rect.y + rect.height - 0.5f},
+                   {rect.x + rect.width, rect.y + rect.height - 0.5f}, theme_.separator);
+
+    MenuBarFrame mb{};
+    mb.bar_rect = rect;
+    mb.x_cursor = rect.x + theme_.window_padding_x * 0.5f;
+    mb.open_id = 0;
+    menu_stack_.push_back(mb);
+    return true;
+}
+
+void Context::end_menu_bar() {
+    if (menu_stack_.empty()) {
+        return;
+    }
+    const MenuBarFrame mb = menu_stack_.back();
+    menu_stack_.pop_back();
+    // Click outside the bar and its popup closes the open menu.
+    if (menu_open_id_ && input_.mouse_clicked(PRISM_MOUSE_BUTTON_LEFT)) {
+        const Vec2 m = input_.mouse_pos();
+        if (!mb.bar_rect.contains(m) && !menu_popup_rect_.contains(m)) {
+            menu_open_id_ = 0;
+            menu_popup_rect_ = Rect{}; // menu closed: drop the popup hit region
+        }
+    }
+    PanelFrame& panel = panel_stack_.back();
+    panel.cursor = {panel.line_x, mb.bar_rect.y + mb.bar_rect.height +
+                                      theme_.item_spacing_y};
+}
+
+bool Context::begin_menu(const char* label) {
+    if (menu_stack_.empty()) {
+        return false;
+    }
+    MenuBarFrame& mb = menu_stack_.back();
+    const char *b, *e;
+    std::string storage;
+    split_id(label, &b, &e, storage);
+    const Vec2 ts = text_size(b, e);
+    const float w = ts.x + theme_.window_padding_x * 1.4f;
+    const Rect rect{mb.x_cursor, mb.bar_rect.y + 2.0f, w, mb.bar_rect.height - 4.0f};
+    mb.x_cursor += w + 2.0f;
+
+    const uint32_t id = item_id(label);
+    const bool is_open = menu_open_id_ == id;
+    const Interaction ix = interact(id, rect);
+    last_item_rect_ = rect;
+    if (ix.clicked) {
+        menu_open_id_ = is_open ? 0 : id;
+        if (!menu_open_id_) {
+            menu_popup_rect_ = Rect{};
+        }
+    }
+    const bool open_now = menu_open_id_ == id;
+    if (ix.hovered || open_now) {
+        draw_.add_rect_filled(rect, open_now ? theme_.frame_bg_active
+                                             : theme_.frame_bg_hovered,
+                              theme_.frame_rounding * 0.5f);
+    }
+    draw_.add_text(*font_, {rect.x + theme_.window_padding_x * 0.7f,
+                            rect.y + (rect.height - font_->line_height()) * 0.5f},
+                   open_now ? theme_.text : theme_.text_dim, b, e);
+
+    if (!open_now) {
+        return false;
+    }
+    // Dropdown context: items draw into this popup until end_menu.
+    MenuBarFrame popup = mb;
+    popup.in_popup = true;
+    popup.popup_pos = {rect.x, mb.bar_rect.y + mb.bar_rect.height};
+    popup.popup_w = std::max(w, 180.0f);
+    menu_stack_.push_back(popup);
+    // Popup background is drawn by the first item/end_menu via reserve; draw
+    // a placeholder now and let end_menu finish (height unknown until then).
+    return true;
+}
+
+bool Context::menu_item(const char* label, const char* shortcut, bool selected) {
+    if (menu_stack_.empty() || !menu_stack_.back().in_popup) {
+        return false;
+    }
+    MenuBarFrame& mb = menu_stack_.back();
+    const float h = theme_.item_height * 0.92f;
+    // Item rows stack below the popup origin; track via widget_aux_ on the
+    // popup origin hash (stable within one menu).
+    const uint32_t stack_id = item_id("##menustack");
+    float y = widget_aux_.count(stack_id) ? widget_aux_[stack_id]
+                                          : mb.popup_pos.y + 4.0f;
+    const Rect rect{mb.popup_pos.x + 2.0f, y, mb.popup_w - 4.0f, h};
+    widget_aux_[stack_id] = y + h;
+
+    const Interaction ix = interact(item_id(label), rect);
+    last_item_rect_ = rect;
+    if (ix.hovered) {
+        draw_.add_rect_filled(rect, theme_.accent, 4.0f);
+    }
+    const char *b, *e;
+    std::string storage;
+    split_id(label, &b, &e, storage);
+    const Color tc = ix.hovered ? theme_.check_mark : theme_.text;
+    draw_.add_text(*font_, {rect.x + 12.0f, rect.y + (h - font_->line_height()) * 0.5f},
+                   tc, b, e);
+    if (shortcut && *shortcut) {
+        const Vec2 ss = text_size(shortcut);
+        draw_.add_text(*font_,
+                       {rect.x + rect.width - ss.x - 12.0f,
+                        rect.y + (h - font_->line_height()) * 0.5f},
+                       ix.hovered ? theme_.check_mark : theme_.text_disabled,
+                       shortcut);
+    }
+    if (selected) {
+        draw_.add_circle_filled({rect.x + 6.0f, rect.y + h * 0.5f}, 2.5f, tc);
+    }
+    if (ix.clicked) {
+        menu_open_id_ = 0;           // menus close on activation
+        menu_popup_rect_ = Rect{};
+    }
+    return ix.clicked;
+}
+
+void Context::end_menu() {
+    if (menu_stack_.empty()) {
+        return;
+    }
+    MenuBarFrame popup = menu_stack_.back();
+    menu_stack_.pop_back();
+    (void)popup;
+    if (popup.in_popup) {
+        const uint32_t stack_id = item_id("##menustack");
+        float bottom = widget_aux_.count(stack_id) ? widget_aux_[stack_id]
+                                                   : popup.popup_pos.y + 28.0f;
+        widget_aux_.erase(stack_id);
+        // Finish the dropdown: border + shadow over the reserved area.
+        const Rect pr{popup.popup_pos.x, popup.popup_pos.y, popup.popup_w,
+                      bottom - popup.popup_pos.y + 4.0f};
+        menu_popup_rect_ = pr;
+        // Draw the surface UNDER the items already emitted: not possible in
+        // immediate mode, so draw a border on top only (clean look).
+        draw_.add_rect(pr, theme_.card_border, 6.0f);
+    }
+}
+
+bool Context::begin_table(const char* str_id, const char* const* headers,
+                          int column_count) {
+    if (!headers || column_count <= 0) {
+        return false;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    TableFrame tf{};
+    tf.id = item_id(str_id);
+    tf.columns = column_count;
+    const float avail = std::max(0.0f, panel.body.x + panel.body.width -
+                                           theme_.window_padding_x - panel.cursor.x);
+    tf.col_w = avail / float(column_count);
+    tf.rect = {panel.cursor.x, panel.cursor.y, avail, 0.0f};
+    tf.header_h = theme_.item_height * 0.86f;
+    tf.row_y = tf.rect.y;
+    tf.col = 0;
+    tf.row = -1;
+
+    // Header row.
+    draw_.add_rect_filled(
+        Rect{tf.rect.x, tf.rect.y, tf.rect.width, tf.header_h}, theme_.frame_bg,
+        4.0f);
+    for (int c = 0; c < column_count; ++c) {
+        const float x = tf.rect.x + float(c) * tf.col_w;
+        draw_.add_text(*font_, {x + 10.0f,
+                                tf.rect.y + (tf.header_h - font_->line_height()) * 0.5f},
+                       theme_.text_dim, headers[c], nullptr, 1.1f);
+    }
+    tf.row_y = tf.rect.y + tf.header_h;
+    table_stack_.push_back(tf);
+    return true;
+}
+
+bool Context::table_next_row() {
+    if (table_stack_.empty()) {
+        return false;
+    }
+    TableFrame& tf = table_stack_.back();
+    if (tf.row >= 0) {
+        // Hairline under the finished row.
+        draw_.add_line({tf.rect.x, tf.row_y - 0.5f},
+                       {tf.rect.x + tf.rect.width, tf.row_y - 0.5f},
+                       theme_.separator);
+    }
+    ++tf.row;
+    tf.col = 0;
+    // Row hover highlight.
+    const float h = theme_.item_height;
+    const Rect row_rect{tf.rect.x, tf.row_y, tf.rect.width, h};
+    if (row_rect.contains(input_.mouse_pos())) {
+        draw_.add_rect_filled(row_rect, Color{theme_.accent.r, theme_.accent.g,
+                                              theme_.accent.b, 0.07f},
+                              3.0f);
+    }
+    table_stack_.back().row_y += h;
+    return true;
+}
+
+bool Context::table_next_column() {
+    if (table_stack_.empty()) {
+        return false;
+    }
+    TableFrame& tf = table_stack_.back();
+    if (tf.col >= tf.columns) {
+        return false;
+    }
+    PanelFrame& panel = panel_stack_.back();
+    const float x = tf.rect.x + float(tf.col) * tf.col_w + 10.0f;
+    const float y = tf.row_y - theme_.item_height + (theme_.item_height - font_->line_height()) * 0.5f;
+    panel.cursor = {x, y};
+    panel.line_x = x;
+    ++tf.col;
+    return true;
+}
+
+void Context::end_table() {
+    if (table_stack_.empty()) {
+        return;
+    }
+    const TableFrame tf = table_stack_.back();
+    table_stack_.pop_back();
+    const float total_h = tf.row_y - tf.rect.y;
+    // Outer border + column separators.
+    draw_.add_rect(Rect{tf.rect.x, tf.rect.y, tf.rect.width, total_h},
+                   theme_.card_border, 6.0f);
+    for (int c = 1; c < tf.columns; ++c) {
+        const float x = tf.rect.x + float(c) * tf.col_w;
+        draw_.add_line({x, tf.rect.y + tf.header_h}, {x, tf.rect.y + total_h},
+                       theme_.separator);
+    }
+    draw_.add_line({tf.rect.x, tf.rect.y + tf.header_h - 0.5f},
+                   {tf.rect.x + tf.rect.width, tf.rect.y + tf.header_h - 0.5f},
+                   theme_.card_border);
+    advance_after_item(Rect{tf.rect.x, tf.rect.y, tf.rect.width, total_h});
 }
 
 void Context::set_post_effect(const char* name, float strength) {

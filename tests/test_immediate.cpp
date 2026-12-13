@@ -659,3 +659,140 @@ TEST(v4_post_effect_and_custom_hook) {
     CHECK(h.ctx.draw_list().post_effect_id == 0);
     CHECK(h.ctx.draw_list().custom_shader == nullptr);
 }
+
+// ── v5: menus, trees, tables ───────────────────────────────────────────────
+
+TEST(v5_tree_opens_and_indents) {
+    Harness h;
+    bool open = false;
+    Rect node_rect{};
+    Rect child_rect{};
+    h.frame([&](im::Context& ctx) {
+        ctx.begin_panel("Test");
+        if (ctx.tree_node("Assets", &open)) {
+            ctx.text("texture.png");
+            child_rect = ctx.last_item_rect();
+            ctx.tree_pop();
+        }
+        node_rect = ctx.last_item_rect();
+        ctx.end_panel();
+    });
+    CHECK(!open);
+    // Click the node row to open.
+    const float cx = node_rect.x + node_rect.width * 0.5f;
+    const float cy = node_rect.y + node_rect.height * 0.5f;
+    h.frame(
+        [&](im::Context& ctx) {
+            ctx.begin_panel("Test");
+            if (ctx.tree_node("Assets", &open)) {
+                ctx.text("texture.png");
+                child_rect = ctx.last_item_rect();
+                ctx.tree_pop();
+            }
+            ctx.end_panel();
+        },
+        {mouse_move(cx, cy), mouse_button(cx, cy, PRISM_MOUSE_BUTTON_LEFT, true),
+         mouse_button(cx, cy, PRISM_MOUSE_BUTTON_LEFT, false)});
+    CHECK(open);
+    // The child text is indented past the node label.
+    CHECK(child_rect.x > node_rect.x + 10.0f);
+}
+
+TEST(v5_menu_bar_click_opens_and_selects) {
+    Harness h;
+    bool file_open = false;
+    bool clicked = false;
+    Rect item_rect{};
+    bool menu_open_frame = false;
+    auto builder = [&](im::Context& ctx) {
+        clicked = false;
+        menu_open_frame = false;
+        (void)menu_open_frame;
+        ctx.begin_panel("Test");
+        if (ctx.begin_menu_bar()) {
+            if (ctx.begin_menu("File")) {
+                menu_open_frame = true;
+                clicked = ctx.menu_item("Quit", "Ctrl+Q");
+                item_rect = ctx.last_item_rect();
+                ctx.end_menu();
+            }
+            ctx.end_menu_bar();
+        }
+        ctx.end_panel();
+    };
+    h.frame(builder);
+    CHECK(!file_open);
+    // Discover the "File" entry rect (begin_menu publishes it).
+    Rect file_rect = item_rect;
+    h.frame([&](im::Context& ctx) {
+        clicked = false;
+        ctx.begin_panel("Test");
+        if (ctx.begin_menu_bar()) {
+            ctx.begin_menu("File");  // closed: just for geometry
+            ctx.end_menu_bar();
+        }
+        file_rect = ctx.last_item_rect();
+        ctx.end_panel();
+    });
+    const float fx = file_rect.x + file_rect.width * 0.5f;
+    const float fy = file_rect.y + file_rect.height * 0.5f;
+    // Click "File" to open the dropdown.
+    h.frame(builder, {mouse_move(fx, fy), mouse_button(fx, fy, PRISM_MOUSE_BUTTON_LEFT,
+                                                       true),
+                      mouse_button(fx, fy, PRISM_MOUSE_BUTTON_LEFT, false)});
+    // Discover the "Quit" item rect inside the open dropdown.
+    Rect drop{};
+    h.frame([&](im::Context& ctx) {
+        clicked = false;
+        ctx.begin_panel("Test");
+        if (ctx.begin_menu_bar()) {
+            if (ctx.begin_menu("File")) {
+                clicked = ctx.menu_item("Quit", "Ctrl+Q");
+                drop = ctx.last_item_rect();
+                ctx.end_menu();
+            }
+            ctx.end_menu_bar();
+        }
+        ctx.end_panel();
+    });
+    CHECK(drop.height > 0.0f);
+    // Click Quit.
+    const float qx = drop.x + drop.width * 0.5f;
+    const float qy = drop.y + drop.height * 0.5f;
+    h.frame(builder, {mouse_move(qx, qy),
+                      mouse_button(qx, qy, PRISM_MOUSE_BUTTON_LEFT, true),
+                      mouse_button(qx, qy, PRISM_MOUSE_BUTTON_LEFT, false)});
+    CHECK(clicked);
+}
+
+TEST(v5_table_rows_and_columns) {
+    Harness h;
+    const char* headers[3] = {"NAME", "VALUE", "STATE"};
+    Rect first_cell{};
+    Rect last_cell{};
+    int rows = 0;
+    h.frame([&](im::Context& ctx) {
+        ctx.begin_panel("Test");
+        CHECK(ctx.begin_table("tbl", headers, 3));
+        for (int r = 0; r < 3; ++r) {
+            ctx.table_next_row();
+            for (int c = 0; c < 3; ++c) {
+                CHECK(ctx.table_next_column());
+                ctx.text("cell");
+                if (r == 0 && c == 0) {
+                    first_cell = ctx.last_item_rect();
+                }
+                if (r == 2 && c == 2) {
+                    last_cell = ctx.last_item_rect();
+                }
+            }
+            ++rows;
+        }
+        ctx.end_table();
+        ctx.end_panel();
+    });
+    CHECK(rows == 3);
+    // Cells advance down the rows and across the columns.
+    CHECK(last_cell.y > first_cell.y + 20.0f);
+    CHECK(last_cell.x > first_cell.x + 20.0f);
+}

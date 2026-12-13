@@ -1,5 +1,7 @@
 # Build outputs
 build/
+build-rel/
+build-tools/
 out/
 cmake-build-*/
 
@@ -18,3 +20,4 @@ __pycache__/
 demo_out/
 *.png
 !docs/**/*.png
+!showcase.png

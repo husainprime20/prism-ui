@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "bindings", "python"))
 import prismgui  # noqa: E402
 
-W, H = 1024.0, 760.0
+W, H = 1024.0, 880.0
 
 
 class State:
@@ -37,6 +37,8 @@ class State:
         self.radio_a = True
         self.radio_b = False
         self.telemetry = [random.uniform(8, 15) for _ in range(64)]
+        self.view_rect = None
+        self.n1, self.n2, self.n3 = True, True, False
 
 
 def draw_board(ui, st, now, theme_name):
@@ -128,13 +130,65 @@ def draw_board(ui, st, now, theme_name):
         ui.text("live telemetry")
         ui.card_end()
 
+    # ── Row 3: v5 widgets - menu bar, tree view, data table ──
+    y3 = 652.0
+    ui.set_cursor(28, y3)
+    if ui.card_begin("WORKSPACE", 968.0, 212.0):
+        if ui.menu_bar_begin():
+            for label in ("File", "Edit", "View", "Help"):
+                is_open = ui.menu_begin(label)
+                if label == "View":
+                    st.view_rect = ui.item_rect()  # entry rect (open or not)
+                if is_open:
+                    ui.menu_item("Save layout", "Ctrl+S")
+                    ui.menu_item("Command palette", "Ctrl+K")
+                    ui.menu_item("Toggle sidebar", "Ctrl+B")
+                    ui.menu_end()
+            ui.menu_bar_end()
+        # tree view (left)
+        ui.set_cursor(46, y3 + 56)
+        visible, st.n1 = ui.tree_node("Assets", st.n1)
+        if visible:
+            ui.text("texture.png")
+            ui.text("atlas.png")
+            ui.tree_pop()
+        visible, st.n2 = ui.tree_node("Scene", st.n2)
+        if visible:
+            ui.text("Camera")
+            ui.tree_pop()
+        # data table (right)
+        ui.set_cursor(520, y3 + 56)
+        if ui.table_begin("assets", ["NAME", "KIND", "SIZE"]):
+            for row in (("hero.png", "texture", "2.4 MB"),
+                        ("scene.json", "scene", "18 KB"),
+                        ("theme.lua", "script", "6 KB")):
+                ui.table_next_row()
+                for cell in row:
+                    ui.table_next_column()
+                    ui.text(cell)
+            ui.table_end()
+        ui.card_end()
+
 
 def render_theme(theme_name, out_dir):
     st = State()
     ui = prismgui.Context(theme=theme_name, dpi_scale=2.0)
     os.makedirs(out_dir, exist_ok=True)
     now = 1.0
+    # Pass 1: discover the View menu rect.
     ui.begin_frame(W, H, time_seconds=now)
+    draw_board(ui, st, now, theme_name)
+    ui.end_frame()
+    ui.render(int(W), int(H))
+    # Pass 2: final render.  Click "View" (events push AFTER begin_frame)
+    # so its dropdown is open in the showcase frame.
+    vr = st.view_rect
+    ui.begin_frame(W, H, time_seconds=now)
+    if vr is not None:
+        cx, cy = vr.x + vr.width * 0.5, vr.y + vr.height * 0.5
+        ui.push_event(prismgui.Event.mouse_move(cx, cy))
+        ui.push_event(prismgui.Event.mouse_button(cx, cy, 0, True))
+        ui.push_event(prismgui.Event.mouse_button(cx, cy, 0, False))
     draw_board(ui, st, now, theme_name)
     ui.end_frame()
     buf = ui.render(int(W), int(H))

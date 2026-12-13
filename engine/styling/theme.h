@@ -97,6 +97,9 @@ const Theme& theme_light();
 const Theme& theme_void();      // VOID-OPTIMIZER design language
 const Theme& theme_dracula();
 const Theme& theme_nord();
+const Theme& theme_emerald();
+const Theme& theme_ember();
+const Theme& theme_violet();
 const Theme& theme_by_name(const char* name); // falls back to dark
 
 // ---------------------------------------------------------------- easing ---

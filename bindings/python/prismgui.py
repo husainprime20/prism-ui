@@ -426,6 +426,21 @@ _bind("prism_card_begin", c_int32, [c_void_p, c_char_p, c_float, c_float])
 _bind("prism_card_end", None, [c_void_p])
 _bind("prism_theme_set_color", None, [c_void_p, c_char_p, Color])
 _bind("prism_theme_set_float", None, [c_void_p, c_char_p, c_float])
+
+# --- v5: menus, trees, tables ---
+_bind("prism_indent", None, [c_void_p, c_float])
+_bind("prism_unindent", None, [c_void_p, c_float])
+_bind("prism_tree_node", c_int32, [c_void_p, c_char_p, POINTER(c_int32)])
+_bind("prism_tree_pop", None, [c_void_p])
+_bind("prism_menu_bar_begin", c_int32, [c_void_p])
+_bind("prism_menu_bar_end", None, [c_void_p])
+_bind("prism_menu_begin", c_int32, [c_void_p, c_char_p])
+_bind("prism_menu_item", c_int32, [c_void_p, c_char_p, c_char_p, c_int32])
+_bind("prism_menu_end", None, [c_void_p])
+_bind("prism_table_begin", c_int32, [c_void_p, c_char_p, POINTER(c_char_p), c_int32])
+_bind("prism_table_next_row", c_int32, [c_void_p])
+_bind("prism_table_next_column", c_int32, [c_void_p])
+_bind("prism_table_end", None, [c_void_p])
 _bind("prism_set_post_effect", None, [c_void_p, c_char_p, c_float])
 _bind("prism_set_custom_effect_glsl", None, [c_void_p, c_char_p])
 _bind("prism_set_custom_effect_hlsl", None, [c_void_p, c_char_p])
@@ -825,6 +840,55 @@ class Context:
     def theme_float(self, name: str, value: float) -> None:
         _lib.prism_theme_set_float(self._handle, name.encode("utf-8"), value)
 
+    # --- v5: menus, trees, tables ---
+    def indent(self, width: float = 0.0) -> None:
+        _lib.prism_indent(self._handle, width)
+
+    def unindent(self, width: float = 0.0) -> None:
+        _lib.prism_unindent(self._handle, width)
+
+    def tree_node(self, label: str, open: bool) -> tuple:
+        """Returns (visible, open).  Draw children while visible, then tree_pop()."""
+        v = c_int32(1 if open else 0)
+        visible = bool(_lib.prism_tree_node(self._handle, label.encode("utf-8"),
+                                            ctypes.byref(v)))
+        return visible, bool(v.value)
+
+    def tree_pop(self) -> None:
+        _lib.prism_tree_pop(self._handle)
+
+    def menu_bar_begin(self) -> bool:
+        return bool(_lib.prism_menu_bar_begin(self._handle))
+
+    def menu_bar_end(self) -> None:
+        _lib.prism_menu_bar_end(self._handle)
+
+    def menu_begin(self, label: str) -> bool:
+        """True while open: draw menu_item()s, then menu_end()."""
+        return bool(_lib.prism_menu_begin(self._handle, label.encode("utf-8")))
+
+    def menu_item(self, label: str, shortcut: str = "", selected: bool = False) -> bool:
+        return bool(_lib.prism_menu_item(self._handle, label.encode("utf-8"),
+                                         shortcut.encode("utf-8") if shortcut else None,
+                                         1 if selected else 0))
+
+    def menu_end(self) -> None:
+        _lib.prism_menu_end(self._handle)
+
+    def table_begin(self, str_id: str, headers: list) -> bool:
+        arr = (c_char_p * len(headers))(*[s.encode("utf-8") for s in headers])
+        return bool(_lib.prism_table_begin(self._handle, str_id.encode("utf-8"),
+                                           arr, len(headers)))
+
+    def table_next_row(self) -> bool:
+        return bool(_lib.prism_table_next_row(self._handle))
+
+    def table_next_column(self) -> bool:
+        return bool(_lib.prism_table_next_column(self._handle))
+
+    def table_end(self) -> None:
+        _lib.prism_table_end(self._handle)
+
     def post_effect(self, name: str, strength: float = 1.0) -> None:
         """Screen-space shader pass: none|scanlines|vignette|noise|crt."""
         _lib.prism_set_post_effect(self._handle, name.encode("utf-8"), strength)
@@ -1091,3 +1155,66 @@ class GpuDevice:
 
     def __del__(self):
         self.close()
+
+
+# --------------------------------------------------------------------------
+# One-call app runner
+# --------------------------------------------------------------------------
+
+def run(draw, title: str = "PRISMGUI", width: int = 960, height: int = 600,
+        theme: str = "dark", gpu: str = "auto", dpi_scale: float = 1.0,
+        fps: float = 60.0) -> None:
+    """Open a window and run `draw(ui, width, height, now_seconds)`.
+
+    The simplest possible PRISMGUI app::
+
+        import prismgui
+
+        def draw(ui, w, h, now):
+            ui.label_sep("HELLO")
+            if ui.button("quit"):
+                return False          # returning False closes the window
+
+        prismgui.run(draw, title="My tool")
+
+    Rendering uses the best available GPU backend (DirectX 11 on Windows,
+    then Vulkan, then OpenGL) and falls back to the built-in software
+    rasterizer automatically.  `draw` is called every frame; return False
+    to quit.
+    """
+    import time as _time
+
+    win = PlatformWindow(title=title, width=width, height=height,
+                         resizable=True, high_dpi=True)
+    ui = Context(theme=theme, dpi_scale=dpi_scale)
+    device = None
+    if gpu not in ("software", "off"):
+        try:
+            device = GpuDevice(win, api=gpu)
+        except RuntimeError:
+            device = None
+    t0 = _time.time()
+    frame = 1.0 / fps if fps > 0 else 0.0
+    while not win.should_close():
+        events = win.poll_events()
+        w, h = win.size()
+        w, h = max(1, int(w)), max(1, int(h))
+        now = _time.time() - t0
+        ui.begin_frame(float(w), float(h), time_seconds=now)
+        for ev in events:
+            if ev.type == PRISM_EVENT_WINDOW_CLOSE:
+                win.request_close()
+            ui.push_event(ev)
+        keep = draw(ui, float(w), float(h), now)
+        ui.end_frame()
+        if keep is False:
+            break
+        if device is not None:
+            device.render(ui)
+            device.present()
+        else:
+            win.present(bytes(ui.render(w, h)), w, h)
+        if frame:
+            _time.sleep(min(frame, 0.01))
+    if device is not None:
+        device.close()

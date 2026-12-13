@@ -304,12 +304,16 @@ public:
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
     VkDescriptorPool dpool = VK_NULL_HANDLE;
-    VkDescriptorSet dset = VK_NULL_HANDLE;
+    VkDescriptorSet dset = VK_NULL_HANDLE;       // font atlas
+    VkDescriptorSet dset_white = VK_NULL_HANDLE; // 1x1 white (solid fills)
     VkCommandPool cmd_pool = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
     VkImage atlas_image = VK_NULL_HANDLE;
     VkDeviceMemory atlas_mem = VK_NULL_HANDLE;
     VkImageView atlas_view = VK_NULL_HANDLE;
+    VkImage white_image = VK_NULL_HANDLE;
+    VkDeviceMemory white_mem = VK_NULL_HANDLE;
+    VkImageView white_view = VK_NULL_HANDLE;
     int atlas_w_ = 0, atlas_h_ = 0;
     Frame frames[kFramesInFlight];
     int frame_index = 0;
@@ -322,6 +326,7 @@ public:
     bool create_swapchain_resources();
     void destroy_swapchain_resources();
     bool ensure_atlas(const AtlasTexture& atlas);
+    bool ensure_white();
     bool ensure_buffers(Frame& f, size_t vbytes, size_t ibytes);
 };
 
@@ -420,6 +425,150 @@ bool VkDeviceImpl::ensure_buffers(Frame& f, size_t vbytes, size_t ibytes) {
             return false;
         }
     }
+    return true;
+}
+
+bool VkDeviceImpl::ensure_white() {
+    if (white_view) {
+        return true;
+    }
+    // 1x1 white texture for solid fills (texture id 0).  Keep in sync with
+    // the white fallback in ensure_atlas and the GL backend's white texture.
+    static const uint8_t kWhite[4] = {255, 255, 255, 255};
+
+    VkImageCreateInfo img{};
+    img.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    img.imageType = VK_IMAGE_TYPE_2D;
+    img.format = VK_FORMAT_R8G8B8A8_UNORM;
+    img.extent = {1, 1, 1};
+    img.mipLevels = 1;
+    img.arrayLayers = 1;
+    img.samples = VK_SAMPLE_COUNT_1_BIT;
+    img.tiling = VK_IMAGE_TILING_OPTIMAL;
+    img.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    img.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (vkCreateImage_(device, &img, nullptr, &white_image) != VK_SUCCESS) {
+        return false;
+    }
+    VkMemoryRequirements req{};
+    vkGetImageMemoryRequirements_(device, white_image, &req);
+    uint32_t index = 0;
+    if (!find_memory_type(gpu, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                          &index)) {
+        return false;
+    }
+    VkMemoryAllocateInfo alloc{};
+    alloc.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    alloc.allocationSize = req.size;
+    alloc.memoryTypeIndex = index;
+    if (vkAllocateMemory_(device, &alloc, nullptr, &white_mem) != VK_SUCCESS ||
+        vkBindImageMemory_(device, white_image, white_mem, 0) != VK_SUCCESS) {
+        return false;
+    }
+
+    // Staging upload.
+    VkBuffer staging = VK_NULL_HANDLE;
+    VkDeviceMemory staging_mem = VK_NULL_HANDLE;
+    VkBufferCreateInfo binfo{};
+    binfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    binfo.size = 4;
+    binfo.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    binfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vkCreateBuffer_(device, &binfo, nullptr, &staging) != VK_SUCCESS) {
+        return false;
+    }
+    vkGetBufferMemoryRequirements_(device, staging, &req);
+    if (!find_memory_type(gpu, req.memoryTypeBits,
+                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                          &index)) {
+        vkDestroyBuffer_(device, staging, nullptr);
+        return false;
+    }
+    alloc.allocationSize = req.size;
+    alloc.memoryTypeIndex = index;
+    if (vkAllocateMemory_(device, &alloc, nullptr, &staging_mem) != VK_SUCCESS) {
+        vkDestroyBuffer_(device, staging, nullptr);
+        return false;
+    }
+    vkBindBufferMemory_(device, staging, staging_mem, 0);
+    void* mapped = nullptr;
+    vkMapMemory_(device, staging_mem, 0, 4, 0, &mapped);
+    std::memcpy(mapped, kWhite, 4);
+    vkUnmapMemory_(device, staging_mem);
+
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    VkCommandBufferAllocateInfo cai{};
+    cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    cai.commandPool = cmd_pool;
+    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cai.commandBufferCount = 1;
+    vkAllocateCommandBuffers_(device, &cai, &cmd);
+    VkCommandBufferBeginInfo begin{};
+    begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer_(cmd, &begin);
+
+    VkImageMemoryBarrier barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = white_image;
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    barrier.srcAccessMask = 0;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    vkCmdPipelineBarrier_(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                          VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1,
+                          &barrier);
+
+    VkBufferImageCopy copy{};
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.imageExtent = {1, 1, 1};
+    vkCmdCopyBufferToImage_(cmd, staging, white_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                            1, &copy);
+
+    barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier_(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr,
+                          1, &barrier);
+    vkEndCommandBuffer_(cmd);
+
+    VkSubmitInfo submit{};
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit.commandBufferCount = 1;
+    submit.pCommandBuffers = &cmd;
+    vkQueueSubmit_(queue, 1, &submit, VK_NULL_HANDLE);
+    vkQueueWaitIdle_(queue);
+    vkFreeCommandBuffers_(device, cmd_pool, 1, &cmd);
+    vkDestroyBuffer_(device, staging, nullptr);
+    vkFreeMemory_(device, staging_mem, nullptr);
+
+    VkImageViewCreateInfo vci{};
+    vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    vci.image = white_image;
+    vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vci.format = VK_FORMAT_R8G8B8A8_UNORM;
+    vci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    if (vkCreateImageView_(device, &vci, nullptr, &white_view) != VK_SUCCESS) {
+        return false;
+    }
+    VkDescriptorImageInfo dii{};
+    dii.sampler = sampler;
+    dii.imageView = white_view;
+    dii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = dset_white;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &dii;
+    vkUpdateDescriptorSets_(device, 1, &write, 0, nullptr);
     return true;
 }
 
@@ -682,12 +831,15 @@ bool VkDeviceImpl::render(const r::DrawList& list, const AtlasTexture& atlas, fl
 
     VkDeviceSize offset = 0;    vkCmdBindVertexBuffers_(f.cmd, 0, 1, &f.vbo, &offset);
     vkCmdBindIndexBuffer_(f.cmd, f.ibo, 0, VK_INDEX_TYPE_UINT16);
-    vkCmdBindDescriptorSets_(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1,
-                             &dset, 0, nullptr);
+    if (!ensure_white()) {
+        return false;
+    }
 
     // Scissor state cache: adjacent batches often share the clip rect.
     bool has_scissor = false;
     VkRect2D last_scissor{};
+    // Texture state cache: solid fills use the white set, text uses the atlas.
+    VkDescriptorSet bound_set = VK_NULL_HANDLE;
     for (const r::DrawCmd& cmd : list.commands) {
         if (cmd.index_count == 0) {
             continue;
@@ -720,6 +872,15 @@ bool VkDeviceImpl::render(const r::DrawList& list, const AtlasTexture& atlas, fl
             vkCmdSetScissor_(f.cmd, 0, 1, &scissor);
             last_scissor = scissor;
             has_scissor = true;
+        }
+        // Per-batch texture: solid quads must sample white, not the atlas
+        // (sampling the atlas here renders fills as glyph garbage).
+        const VkDescriptorSet want =
+            cmd.texture_id == r::kTextureIdFontAtlas ? dset : dset_white;
+        if (want != bound_set) {
+            vkCmdBindDescriptorSets_(f.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                     pipeline_layout, 0, 1, &want, 0, nullptr);
+            bound_set = want;
         }
         vkCmdDrawIndexed_(f.cmd, cmd.index_count, 1, cmd.index_offset, 0, 0);
     }
@@ -895,6 +1056,13 @@ void VkDeviceImpl::shutdown() {
             vkDestroyImage_(device, atlas_image, nullptr);
             vkFreeMemory_(device, atlas_mem, nullptr);
         }
+        if (white_view && vkDestroyImageView_) {
+            vkDestroyImageView_(device, white_view, nullptr);
+        }
+        if (white_image && vkDestroyImage_) {
+            vkDestroyImage_(device, white_image, nullptr);
+            vkFreeMemory_(device, white_mem, nullptr);
+        }
         if (sampler && vkDestroySampler_) {
             vkDestroySampler_(device, sampler, nullptr);
         }
@@ -929,6 +1097,9 @@ void VkDeviceImpl::shutdown() {
 // ------------------------------------------------------------- factory -----
 std::unique_ptr<Device> create_device_vk(void* native_display, void* native_window,
                                          int width, int height) {
+    if (!native_window) {
+        return nullptr; // no window: no swapchain (do not crash)
+    }
     if (!load_vulkan()) {
         return nullptr;
     }
@@ -1170,11 +1341,15 @@ std::unique_ptr<Device> create_device_vk(void* native_display, void* native_wind
     VkDescriptorSetAllocateInfo dsai{};
     dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     dsai.descriptorPool = dev->dpool;
-    dsai.descriptorSetCount = 1;
-    dsai.pSetLayouts = &dev->dsl;
-    if (vkAllocateDescriptorSets_(dev->device, &dsai, &dev->dset) != VK_SUCCESS) {
+    VkDescriptorSetLayout set_layouts[2] = {dev->dsl, dev->dsl};
+    dsai.descriptorSetCount = 2;
+    dsai.pSetLayouts = set_layouts;
+    VkDescriptorSet sets[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+    if (vkAllocateDescriptorSets_(dev->device, &dsai, sets) != VK_SUCCESS) {
         return nullptr;
     }
+    dev->dset = sets[0];       // font atlas
+    dev->dset_white = sets[1]; // solid fills
     // Placeholder 1x1 white texture so the set is always valid.
     // (Uploaded lazily by ensure_atlas on first render.)
     VkSamplerCreateInfo sci2{};
