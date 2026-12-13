@@ -7,7 +7,8 @@ Contents
   prismgui.py         the Python binding (keep it NEXT TO prism_stress.py)
   libprismgui.so      Linux build of the PRISMGUI core (this bundle)
   prismgui.dll        put your Windows build here (same folder)
-  stress_out/         sample renders, one per theme (8 PNGs)
+  stress_out/         sample renders, one per theme (8 PNGs;
+                      10 in newer builds: + aurora, frost)
   README.txt          this file
 
 Everything runs from this one folder - no install, no PYTHONPATH.
@@ -31,6 +32,9 @@ Exercises EVERYTHING the framework ships and prints a coverage report:
                      arcs, canvas text
   data viz    3/3    ring gauge, metric, sparkline
   theming     3/3    set_theme + live theme_color/theme_float mutation
+                      (10 themes: dark light void dracula nord emerald
+                       ember violet aurora frost - aurora/frost are the
+                       liquid-glass showcase themes)
   effects     3/3    all post effects + custom GLSL + custom HLSL
   retained   11/11   Window/VLayout/HLayout/Label/Button/Checkbox/Slider,
                      callbacks, handle_event, paint, render

@@ -74,7 +74,7 @@ WARN = Color(250, 204, 21, 255)
 BAD = Color(248, 113, 113, 255)
 DIM = Color(148, 163, 184, 255)
 
-THEMES = ["dark", "light", "void", "dracula", "nord", "emerald", "ember", "violet"]
+THEMES = ["dark", "light", "void", "dracula", "nord", "emerald", "ember", "violet", "aurora", "frost"]
 EFFECTS = ["none", "scanlines", "vignette", "noise", "crt"]
 # Built-in effect math as a custom shader.  GLSL for OpenGL/Vulkan paths,
 # HLSL for Direct3D 11 (fxc wants explicit splats: float3(g, g, g)).
