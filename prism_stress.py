@@ -76,6 +76,47 @@ DIM = Color(148, 163, 184, 255)
 
 THEMES = ["dark", "light", "void", "dracula", "nord", "emerald", "ember", "violet", "aurora", "frost"]
 EFFECTS = ["none", "scanlines", "vignette", "noise", "crt"]
+
+# ---------------------------------------------------------------- wallpaper --
+# Rich ambient desktop behind the UI.  Glass is only glass when there is
+# something behind it to blur; these gradients + drifting blobs give every
+# frosted panel real content to refract.
+WALLPAPERS = {
+    #           top               bottom            blob rgba list
+    "dark":    ((16, 18, 26),    (8, 9, 14),       [(56, 92, 182, 40), (120, 60, 190, 34), (30, 120, 160, 34), (80, 70, 170, 31), (40, 60, 140, 37), (60, 40, 150, 27)]),
+    "light":   ((232, 236, 244), (198, 208, 226),  [(96, 140, 255, 34), (150, 110, 255, 27), (70, 170, 235, 31), (255, 255, 255, 58), (110, 150, 250, 24), (130, 120, 255, 21)]),
+    "void":    None,
+    "dracula": ((26, 20, 42),    (12, 9, 22),      [(130, 80, 255, 46), (255, 85, 140, 37), (80, 220, 200, 34), (189, 80, 255, 31), (255, 120, 90, 27), (120, 60, 220, 34)]),
+    "nord":    ((26, 32, 44),    (16, 20, 30),     [(110, 150, 220, 40), (136, 192, 208, 37), (90, 110, 180, 34), (180, 140, 210, 27), (80, 130, 190, 34), (120, 160, 220, 24)]),
+    "emerald": ((10, 26, 22),    (5, 14, 12),      [(40, 200, 140, 40), (20, 160, 120, 37), (120, 230, 160, 31), (30, 140, 110, 34), (80, 220, 150, 27), (20, 180, 130, 31)]),
+    "ember":   ((30, 16, 12),    (16, 8, 6),       [(255, 120, 60, 43), (255, 80, 40, 37), (255, 180, 80, 34), (200, 60, 40, 34), (255, 140, 50, 27), (230, 90, 40, 31)]),
+    "violet":  ((24, 14, 40),    (12, 7, 22),      [(150, 90, 255, 43), (110, 60, 220, 40), (210, 120, 255, 34), (90, 50, 190, 34), (170, 100, 255, 27), (130, 70, 240, 31)]),
+    "aurora":  ((12, 12, 34),    (5, 5, 16),       [(34, 211, 238, 46), (120, 80, 255, 49), (236, 72, 153, 37), (34, 211, 238, 34), (99, 102, 241, 43), (56, 189, 248, 31)]),
+    "frost":   ((214, 224, 242), (160, 176, 210),  [(60, 120, 255, 40), (120, 180, 255, 46), (255, 255, 255, 65), (96, 165, 250, 37), (60, 120, 255, 31), (140, 190, 255, 27)]),
+}
+
+
+def draw_wallpaper(ui, w, h, now, theme_name):
+    wp = WALLPAPERS.get(theme_name)
+    if wp is None:
+        return
+    top, bottom, blobs = wp
+    ui.rect_gradient(0, 0, w, h, Color(*top), Color(*bottom))
+    spots = ((0.18, 0.20), (0.80, 0.16), (0.52, 0.52),
+             (0.14, 0.82), (0.88, 0.70), (0.60, 0.92))
+    for i, col in enumerate(blobs):
+        sx, sy = spots[i % len(spots)]
+        bx = sx * w + math.sin(now * 0.13 + i * 1.7) * w * 0.025
+        by = sy * h + math.cos(now * 0.11 + i * 2.3) * h * 0.025
+        rr, gg, bb, aa = col
+        base = min(w, h) * 0.28 + i * min(w, h) * 0.030
+        for k in range(5):
+            ui.circle_filled(bx, by, base * (1.0 - k * 0.15),
+                             Color(rr, gg, bb, max(2, int(aa * (0.42 ** k)))))
+    v = min(w, h) * 0.62
+    for cx, cy in ((-0.04 * w, -0.04 * h), (1.04 * w, -0.04 * h),
+                   (-0.04 * w, 1.04 * h), (1.04 * w, 1.04 * h)):
+        ui.circle_filled(cx, cy, v, Color(0, 0, 0, 20))
 # Built-in effect math as a custom shader.  GLSL for OpenGL/Vulkan paths,
 # HLSL for Direct3D 11 (fxc wants explicit splats: float3(g, g, g)).
 CUSTOM_GLSL = (
@@ -170,7 +211,7 @@ class Stress:
         self.scroll_rows = 250
         self.telemetry = [0.5 + 0.45 * math.sin(i * 0.22) for i in range(96)]
         self.effect_i = 0
-        self.theme_i = 0
+        self.theme_i = THEMES.index(args.theme) if getattr(args, "theme", None) in THEMES else 0
         self.custom_on = False
         self.torture_flip = False
         self.menu_check = [True, False]
@@ -500,6 +541,10 @@ class Stress:
             ui.card_end()
 
     def draw(self, ui, width, height):
+        draw_wallpaper(ui, width, height, self.now, THEMES[self.theme_i])
+        # App chrome: translucent strips behind the menu and status bars.
+        ui.rect_filled(0, 0, width, 36.0, Color(8, 10, 20, 120))
+        ui.rect_filled(0, height - 30.0, width, 30.0, Color(8, 10, 20, 120))
         if self.auto:
             # headless/bench driver: visit every tab and subtab
             self.tab = (self.frame // 2) % 4
@@ -676,11 +721,32 @@ def run_bench(args, stress):
 
 def run_live(args, stress):
     w, h = args.wxh
+    state = {"theme": -1}
 
     def draw(ui, width, height, now):
         stress.frame += 1
         stress.now = now
+        for ev in getattr(ui, "frame_events", ()):
+            if ev.type == prismgui.PRISM_EVENT_TEXT:
+                ch = ev.data.text.utf8.decode("utf-8", "ignore")
+                if ch and ch[0].isdigit() and ch != "0":
+                    stress.theme_i = (int(ch) - 1) % len(THEMES)
+                elif ch == "0":
+                    stress.theme_i = len(THEMES) - 1
+                elif ch in "tT":
+                    stress.tab = (stress.tab + 1) % 4
+                elif ch in "eE":
+                    stress.effect_i = (stress.effect_i + 1) % len(EFFECTS)
+            elif (ev.type == prismgui.PRISM_EVENT_KEY and ev.data.key.pressed
+                  and ev.data.key.key == prismgui.PRISM_KEY_ESCAPE):
+                return False
+        if state["theme"] != stress.theme_i:
+            ui.set_theme(THEMES[stress.theme_i])
+            state["theme"] = stress.theme_i
+            stress.cov.hit("set_theme")
         stress.draw(ui, width, height)
+        ui.post_effect(EFFECTS[stress.effect_i], 0.8 + 0.2 * math.sin(now))
+        stress.cov.hit("post_effect")
         return True
 
     prismgui.run(draw, title="PRISMGUI STRESS", width=int(w), height=int(h),
@@ -695,7 +761,7 @@ def main():
     ap.add_argument("--live", action="store_true", help="windowed interactive")
     ap.add_argument("--gpu", default="auto",
                     choices=["auto", "gl", "vk", "dx11", "software"])
-    ap.add_argument("--theme", default="dark", choices=THEMES)
+    ap.add_argument("--theme", default="aurora", choices=THEMES)
     ap.add_argument("--dpi", type=float, default=1.0)
     ap.add_argument("--frames", type=int, default=120)
     ap.add_argument("--wxh", type=float, nargs=2, default=(1280.0, 1060.0),

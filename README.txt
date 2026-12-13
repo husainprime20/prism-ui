@@ -41,6 +41,16 @@ Exercises EVERYTHING the framework ships and prints a coverage report:
   runtime     6/6    begin/end_frame, push_event, render, write_png, run
                      (the `run` item requires a display: use --live)
 
+Live keys
+---------
+  1 .. 9      theme: dark light void dracula nord emerald ember violet aurora
+  0           theme: frost
+  T           cycle tab          E: cycle post effect       ESC: quit
+
+The app draws an ambient desktop wallpaper behind the UI - glass panels
+blur and tint it (software path) or show it through translucent fills
+(GPU paths).  Void keeps a flat background for pixel-exact legacy parity.
+
 Headless runs auto-cycle every tab, subtab, modal, theme and effect so one
 command touches the whole surface.  The last frame settles on CONTROLS with
 the File menu open (that shot also proved the dropdown renders topmost).

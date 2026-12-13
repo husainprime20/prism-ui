@@ -1207,6 +1207,8 @@ def run(draw, title: str = "PRISMGUI", width: int = 960, height: int = 600,
             if ev.type == PRISM_EVENT_WINDOW_CLOSE:
                 win.request_close()
             ui.push_event(ev)
+        # Let the draw callback inspect this frame's input (keys, mouse...).
+        ui.frame_events = events
         keep = draw(ui, float(w), float(h), now)
         ui.end_frame()
         if keep is False:
