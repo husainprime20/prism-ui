@@ -99,6 +99,9 @@ Theme make_dark() {
     t.shadow_color = Color::rgba8(0, 0, 0, 90);
     t.glow = Color::rgba8(122, 162, 255, 70);
 
+    apply_glass(t, 0.85f, 11.0f, 0.9f, 0.9f,
+                Color::rgba8(255, 255, 255, 85),
+                Color::rgba8(24, 28, 42, 130));
     fill_metrics(t);
     return t;
 }
@@ -156,6 +159,9 @@ Theme make_light() {
     t.shadow_color = Color::rgba8(30, 36, 50, 50);
     t.glow = Color::rgba8(48, 102, 230, 60);
 
+    apply_glass(t, 0.85f, 12.0f, 0.85f, 0.9f,
+                Color::rgba8(255, 255, 255, 215),
+                Color::rgba8(255, 255, 255, 150));
     fill_metrics(t, true);
     return t;
 }
@@ -274,6 +280,9 @@ Theme make_dracula() {
     t.shadow_color = Color::rgba8(0, 0, 0, 95);
     t.glow = Color::rgba8(255, 121, 198, 70);
 
+    apply_glass(t, 0.88f, 11.0f, 0.9f, 0.9f,
+                Color::rgba8(255, 255, 255, 85),
+                Color::rgba8(32, 24, 54, 135));
     fill_metrics(t);
     return t;
 }
@@ -332,6 +341,9 @@ Theme make_nord() {
     t.shadow_color = Color::rgba8(0, 0, 0, 90);
     t.glow = Color::rgba8(136, 192, 208, 70);
 
+    apply_glass(t, 0.85f, 11.0f, 0.9f, 0.9f,
+                Color::rgba8(255, 255, 255, 85),
+                Color::rgba8(32, 40, 58, 135));
     fill_metrics(t);
     return t;
 }
@@ -390,6 +402,9 @@ Theme make_emerald() {
     t.shadow_color = Color::rgba8(0, 0, 0, 95);
     t.glow = Color::rgba8(52, 211, 153, 70);
 
+    apply_glass(t, 0.88f, 11.0f, 0.9f, 0.9f,
+                Color::rgba8(255, 255, 255, 85),
+                Color::rgba8(16, 38, 32, 135));
     fill_metrics(t);
     return t;
 }
@@ -448,6 +463,9 @@ Theme make_ember() {
     t.shadow_color = Color::rgba8(0, 0, 0, 100);
     t.glow = Color::rgba8(251, 146, 60, 75);
 
+    apply_glass(t, 0.88f, 11.0f, 0.9f, 0.9f,
+                Color::rgba8(255, 255, 255, 85),
+                Color::rgba8(44, 26, 20, 135));
     fill_metrics(t);
     return t;
 }
@@ -506,6 +524,9 @@ Theme make_violet() {
     t.shadow_color = Color::rgba8(0, 0, 0, 100);
     t.glow = Color::rgba8(167, 122, 255, 75);
 
+    apply_glass(t, 0.88f, 11.0f, 0.9f, 0.9f,
+                Color::rgba8(255, 255, 255, 85),
+                Color::rgba8(34, 26, 56, 135));
     fill_metrics(t);
     return t;
 }
