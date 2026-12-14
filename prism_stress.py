@@ -84,7 +84,7 @@ EFFECTS = ["none", "scanlines", "vignette", "noise", "crt"]
 WALLPAPERS = {
     #           top               bottom            blob rgba list
     "dark":    ((16, 18, 26),    (8, 9, 14),       [(56, 92, 182, 40), (120, 60, 190, 34), (30, 120, 160, 34), (80, 70, 170, 31), (40, 60, 140, 37), (60, 40, 150, 27)]),
-    "light":   ((232, 236, 244), (198, 208, 226),  [(96, 140, 255, 34), (150, 110, 255, 27), (70, 170, 235, 31), (255, 255, 255, 58), (110, 150, 250, 24), (130, 120, 255, 21)]),
+    "light":   ((214, 224, 246), (152, 168, 216),  [(72, 112, 255, 42), (146, 92, 255, 38), (92, 178, 255, 40), (255, 255, 255, 55), (128, 122, 255, 32), (222, 128, 235, 28)]),
     "void":    None,
     "dracula": ((26, 20, 42),    (12, 9, 22),      [(130, 80, 255, 46), (255, 85, 140, 37), (80, 220, 200, 34), (189, 80, 255, 31), (255, 120, 90, 27), (120, 60, 220, 34)]),
     "nord":    ((26, 32, 44),    (16, 20, 30),     [(110, 150, 220, 40), (136, 192, 208, 37), (90, 110, 180, 34), (180, 140, 210, 27), (80, 130, 190, 34), (120, 160, 220, 24)]),
@@ -92,7 +92,7 @@ WALLPAPERS = {
     "ember":   ((30, 16, 12),    (16, 8, 6),       [(255, 120, 60, 43), (255, 80, 40, 37), (255, 180, 80, 34), (200, 60, 40, 34), (255, 140, 50, 27), (230, 90, 40, 31)]),
     "violet":  ((24, 14, 40),    (12, 7, 22),      [(150, 90, 255, 43), (110, 60, 220, 40), (210, 120, 255, 34), (90, 50, 190, 34), (170, 100, 255, 27), (130, 70, 240, 31)]),
     "aurora":  ((12, 12, 34),    (5, 5, 16),       [(34, 211, 238, 46), (120, 80, 255, 49), (236, 72, 153, 37), (34, 211, 238, 34), (99, 102, 241, 43), (56, 189, 248, 31)]),
-    "frost":   ((214, 224, 242), (160, 176, 210),  [(60, 120, 255, 40), (120, 180, 255, 46), (255, 255, 255, 65), (96, 165, 250, 37), (60, 120, 255, 31), (140, 190, 255, 27)]),
+    "frost":   ((208, 221, 244), (148, 168, 214),  [(52, 132, 255, 44), (142, 192, 255, 42), (255, 255, 255, 60), (96, 165, 250, 40), (52, 132, 255, 32), (190, 216, 255, 26)]),
 }
 
 
@@ -110,9 +110,9 @@ def draw_wallpaper(ui, w, h, now, theme_name):
         by = sy * h + math.cos(now * 0.11 + i * 2.3) * h * 0.025
         rr, gg, bb, aa = col
         base = min(w, h) * 0.28 + i * min(w, h) * 0.030
-        for k in range(5):
-            ui.circle_filled(bx, by, base * (1.0 - k * 0.15),
-                             Color(rr, gg, bb, max(2, int(aa * (0.42 ** k)))))
+        for k in range(6):
+            ui.circle_filled(bx, by, base * (1.0 - k * 0.12),
+                             Color(rr, gg, bb, max(2, int(aa * (0.52 ** k)))))
     v = min(w, h) * 0.62
     for cx, cy in ((-0.04 * w, -0.04 * h), (1.04 * w, -0.04 * h),
                    (-0.04 * w, 1.04 * h), (1.04 * w, 1.04 * h)):
@@ -246,7 +246,7 @@ class Stress:
 
     def draw_tab_controls(self, ui, x, y, w):
         self._hit("panel")
-        if ui.card_begin("BUTTONS", w * 0.48, 190.0):
+        if ui.card_begin("BUTTONS", w * 0.48, 360.0):
             self._hit("card_begin")
             if ui.button("Standard"):
                 self.clicks += 1
@@ -260,12 +260,25 @@ class Stress:
             for v in range(5):
                 if ui.button_variant(labels[v], v, 84.0, 24.0):
                     self.clicks += 1
-                ui.same_line(6.0)
+                if v < 4:
+                    ui.same_line(6.0)
             self._hit("button_variant")
+            labels2 = ["Import", "Export", "Deploy", "Archive", "Delete"]
+            for v in range(5):
+                if ui.button_variant(labels2[v], (v + 2) % 5, 84.0, 24.0):
+                    self.clicks += 1
+                if v < 4:
+                    ui.same_line(6.0)
             if ui.invisible_button("##invis", 60.0, 22.0):
                 self.clicks += 1
             self._hit("invisible_button")
-            ui.set_cursor(x + 16, y + 158)
+            ui.label_sep("ACTIONS")
+            for v, name in enumerate(("Run", "Pause", "Step")):
+                ui.toggle(name, v != 1)
+            ui.progress_bar(abs(math.sin(self.now * 0.9)), 300.0, "throughput")
+            ui.same_line(8.0)
+            ui.spinner("##bspin", 8.0, 2.5)
+            ui.set_cursor(x + 16, y + 332)
             self._hit("set_cursor")
             pos = ui.get_cursor()
             _ = pos[0] + pos[1]
@@ -274,7 +287,7 @@ class Stress:
             self._hit("card_end")
 
         ui.set_cursor(x + w * 0.52, y)
-        if ui.card_begin("SELECTION", w * 0.48, 352.0):
+        if ui.card_begin("SELECTION", w * 0.48, 360.0):
             for i in range(3):
                 self.toggles[i] = ui.toggle(f"Toggle {i}", self.toggles[i])
             self._hit("toggle")
@@ -290,8 +303,8 @@ class Stress:
             self._hit("segmented")
             ui.card_end()
 
-        ui.set_cursor(x, y + 368.0)
-        if ui.card_begin("VALUES", w, 280.0):
+        ui.set_cursor(x, y + 376.0)
+        if ui.card_begin("VALUES", w, 296.0):
             self.f["gain"] = ui.slider("Gain", self.f["gain"], 0.0, 1.0)
             self._hit("slider")
             self.f["freq"] = ui.slider_sized("Freq", self.f["freq"], 20.0,
@@ -304,10 +317,6 @@ class Stress:
             self._hit("slider_range")
             self.f["boost"] = ui.drag("Boost", self.f["boost"], 0.01, 0.0, 4.0)
             self._hit("drag")
-            self.f["vert"] = ui.slider_vertical("##vert", self.f["vert"], 0.0,
-                                                1.0, 26.0, 110.0)
-            self._hit("slider_vertical")
-            ui.same_line(6.0)
             self.text["name"] = ui.input_text("Name", self.text["name"])
             self._hit("input_text")
             self.combo_i = ui.combo("Preset", ["balanced", "aggressive",
@@ -320,8 +329,14 @@ class Stress:
             self._hit("spinner")
             ui.card_end()
 
-        ui.set_cursor(x, y + 664.0)
-        if ui.card_begin("TYPE + TOOLTIPS", w, 282.0):
+        ui.set_cursor(x, y + 688.0)
+        if ui.card_begin("TYPE + TOOLTIPS", w, 256.0):
+            save = ui.get_cursor()
+            ui.set_cursor(x + w - 60.0, y + 700.0)
+            self.f["vert"] = ui.slider_vertical("##vert", self.f["vert"], 0.0,
+                                                1.0, 26.0, 120.0)
+            self._hit("slider_vertical")
+            ui.set_cursor(save[0], save[1])
             ui.heading("Heading text")
             self._hit("heading")
             ui.text("Plain text")
@@ -518,12 +533,11 @@ class Stress:
                 ui.same_line(8.0)
             self._hit("theme_color")
             self._hit("theme_float")
-            # live runtime theming: pulse accent + rounding every frame
+            # live runtime theming: pulse the glass glow + rounding every frame
             pulse = 0.5 + 0.5 * math.sin(self.now * 2.0)
-            ui.theme_float("frame_rounding", 4.0 + 8.0 * pulse)
-            ui.theme_color("frame_bg",
-                           40 + 30 * pulse, 50 + 20 * pulse, 80 + 60 * pulse,
-                           255)
+            ui.theme_float("frame_rounding", 5.0 + 4.0 * pulse)
+            ui.theme_color("glow", 90 + 70 * pulse, 150 + 60 * pulse, 255,
+                           int(70 + 50 * pulse))
             ui.card_end()
 
         ui.set_cursor(x, y + 372.0)
@@ -545,6 +559,8 @@ class Stress:
         # App chrome: translucent strips behind the menu and status bars.
         ui.rect_filled(0, 0, width, 36.0, Color(8, 10, 20, 120))
         ui.rect_filled(0, height - 30.0, width, 30.0, Color(8, 10, 20, 120))
+        ui.theme_float("item_spacing_y", 3.0)
+        ui.theme_float("item_height", 26.0)
         if self.auto:
             # headless/bench driver: visit every tab and subtab
             self.tab = (self.frame // 2) % 4
