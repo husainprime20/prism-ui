@@ -14,15 +14,26 @@ Contents
 
 Quick start (Windows)
 ---------------------
-  1. build the DLL from the prism-ui branch (2 min):
-       Developer Command Prompt VS 2022
+  1. put ALL of these files in ONE folder:
+       prism_optimizer.py   prismgui.py   setup.bat
+  2. run setup.bat once  (needs VS 2022 + CMake + internet)
+       it downloads the PRISMGUI source, builds prismgui.dll
+       and drops it in this folder automatically
+  3. run AS ADMINISTRATOR (the tweaks need it):
+       python prism_optimizer.py --live
+  4. press IGNITE - or hand-pick tweaks in OPTIMIZE
+  5. run BENCHMARK before and after to measure your gain
+
+  Manual build (if you prefer, instead of setup.bat):
+       curl -L -o prism-ui.zip https://github.com/husainprime20/prism-ui/archive/refs/heads/arena/ef0ab732-prism-ui.zip
+       tar -xf prism-ui.zip
+       cd prism-ui-arena-ef0ab732-prism-ui
        cmake -S . -B build -G "Visual Studio 17 2022"
        cmake --build build --config Release
-       copy build\bin\Release\prismgui.dll  <this folder>
-  2. run AS ADMINISTRATOR (the tweaks need it):
-       python prism_optimizer.py --live
-  3. press IGNITE - or hand-pick tweaks in OPTIMIZE
-  4. run BENCHMARK before and after to measure your gain
+       copy build\bin\Release\prismgui.dll  <folder with the app>
+  NOTE: cmake runs in the SOURCE folder, NOT the app folder.
+  The app folder never contains CMakeLists.txt - that error just
+  means the DLL was not built/placed yet.
 
 Pages (keys 1-8 jump straight to them)
 --------------------------------------
