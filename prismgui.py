@@ -63,20 +63,23 @@ __all__ = [
 def _load_library() -> ctypes.CDLL:
     """Locates libprismgui.  Search order:
 
-    1. ``PRISMGUI_LIBRARY`` — explicit path to the shared library.
-    2. ``PRISMGUI_ROOT`` and the repo root inferred from this file — every
-       build output layout CMake can produce (single-config, multi-config
-       MSVC, MinGW, Ninja).
-    3. Bare sonames resolved by the OS loader.
+    1. ``PRISMGUI_LIBRARY`` - explicit path to the shared library.
+    2. The folder of THIS file - drop the built library next to prismgui.py
+       (this is the supported app layout, works everywhere).
+    3. The current working directory.
+    4. ``PRISMGUI_ROOT`` and the inferred repo root - every build output
+       layout CMake can produce (single-config, multi-config MSVC, MinGW).
+    5. Bare sonames resolved by the OS loader.
     """
     candidates = []
     env = os.environ.get("PRISMGUI_LIBRARY")
     if env:
         candidates.append(env)
 
-    # Repo root: this file lives at <root>/bindings/python/prismgui.py.
-    roots = []
-    for r in (os.environ.get("PRISMGUI_ROOT", ""), os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))):
+    here = os.path.dirname(os.path.abspath(__file__))
+    roots = [here, os.getcwd()]
+    for r in (os.environ.get("PRISMGUI_ROOT", ""),
+              os.path.dirname(os.path.dirname(here))):
         if r and r not in roots:
             roots.append(r)
 
@@ -90,6 +93,10 @@ def _load_library() -> ctypes.CDLL:
         os.path.join("build", "bin", "libprismgui.dll"),
     ]
     for root in roots:
+        # library directly in the folder (the app layout)
+        for n in ("prismgui.dll", "libprismgui.dll",
+                  "libprismgui.so", "libprismgui.dylib"):
+            candidates.append(os.path.join(root, n))
         for name in lib_names:
             candidates.append(os.path.join(root, name))
         # Multi-config generators (MSVC) append the config dir; scan for it.
@@ -111,22 +118,32 @@ def _load_library() -> ctypes.CDLL:
 
     candidates += ["libprismgui.so", "libprismgui.dylib", "prismgui.dll"]
     tried = []
+    broken = []
     for path in candidates:
         if path in tried:
             continue
         tried.append(path)
         try:
             return ctypes.CDLL(path)
-        except OSError:
-            continue
-    raise OSError(
-        "cannot locate the PRISMGUI shared library.\n"
+        except OSError as exc:
+            if os.path.isabs(path) and os.path.exists(path):
+                broken.append(f"  {path}\n      -> {exc}")
+    msg = "cannot locate a loadable PRISMGUI shared library.\n"
+    if broken:
+        msg += (
+            "FOUND but FAILED TO LOAD (stale library missing new symbols, "
+            "32/64-bit mismatch, or bad image):\n"
+            + "\n".join(broken)
+            + "\nFix: rebuild it from the latest source.\n"
+        )
+    msg += (
         "Build the project first (see docs/building.md):\n"
         "  cmake -S . -B build && cmake --build build --config Release\n"
         "or point PRISMGUI_LIBRARY at the built library "
         "(e.g. build\\bin\\Release\\prismgui.dll on Windows).\n"
-        "Searched:\n  " + "\n  ".join(tried[:12])
+        "Searched:\n  " + "\n  ".join(tried[:16])
     )
+    raise OSError(msg)
 
 
 _lib = _load_library()
