@@ -643,6 +643,7 @@ class App:
         self.benching = 0
         self.dns_i = 0
         self.theme_name = theme
+        self.mouse = (-1e9, -1e9)
 
     # ------------------------------------------------------------- chrome --
     def sidebar(self, ui):
@@ -656,7 +657,8 @@ class App:
         for i, name in enumerate(PAGES):
             y = 118.0 + i * 44.0
             active = (i == self.page)
-            hover = False
+            hover = (12.0 <= self.mouse[0] <= SIDEBAR - 12.0 and
+                     y <= self.mouse[1] <= y + 36.0 and not active)
             if active:
                 ui.rect_filled(12.0, y, SIDEBAR - 24.0, 36.0,
                                Color(140, 90, 255, 60), 10.0)
@@ -674,7 +676,21 @@ class App:
         ui.canvas_text(22.0, H - 68.0, "every change reversible", Color(150, 145, 190, 150), 0.9)
 
     def navbar_clicks(self, ui):
-        pass  # nav handled via key/mouse regions drawn in sidebar
+        """Sidebar nav is drawn with canvas primitives, so hit-test it by
+        hand against this frame's mouse events."""
+        for ev in getattr(ui, "frame_events", ()):
+            if ev.type == prismgui.PRISM_EVENT_MOUSE_MOVE:
+                self.mouse = (ev.data.mouse_move.x, ev.data.mouse_move.y)
+            elif (ev.type == prismgui.PRISM_EVENT_MOUSE_BUTTON and
+                  ev.data.mouse_button.pressed and
+                  ev.data.mouse_button.button == 0):
+                mx = ev.data.mouse_button.x
+                my = ev.data.mouse_button.y
+                for i in range(len(PAGES)):
+                    y = 118.0 + i * 44.0
+                    if 8.0 <= mx <= SIDEBAR - 8.0 and y <= my <= y + 36.0:
+                        self.page = i
+                        break
 
     def topbar(self, ui, title, sub):
         ui.canvas_text(SIDEBAR + 28.0, 18.0, title, Color(255, 255, 255, 255), 1.5)
@@ -987,6 +1003,7 @@ class App:
     def draw(self, ui, width, height, now):
         self.now = now
         self.metrics.tick(now)
+        self.navbar_clicks(ui)
         wallpaper(ui, now)
         self.sidebar(ui)
         titles = [("SYSTEM DASHBOARD", "live meters and one-click actions"),
